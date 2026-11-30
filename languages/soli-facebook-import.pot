@@ -1,0 +1,516 @@
+# Copyright (C) 2026 Joran Out
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Soli Facebook Import 0.1.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/wp-soli-facebook-import-plugin\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-11-27T22:15:25+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: soli-facebook-import\n"
+
+#. Plugin Name of the plugin
+#: wp-soli-facebook-import-plugin.php
+msgid "Soli Facebook Import"
+msgstr ""
+
+#. Description of the plugin
+#: wp-soli-facebook-import-plugin.php
+msgid "Imports new posts from Soli's own Facebook Page as posts (draft or published), with their images in the media library."
+msgstr ""
+
+#. Author of the plugin
+#: wp-soli-facebook-import-plugin.php
+msgid "Joran Out"
+msgstr ""
+
+#: inc/class-admin-notices.php:28
+msgid "Open the Facebook import settings"
+msgstr ""
+
+#: inc/class-admin-notices.php:34
+msgid "The Facebook import is failing."
+msgstr ""
+
+#. translators: %s: date data access ends
+#: inc/class-admin-notices.php:44
+#, php-format
+msgid "Facebook ends the import's access to the Page on %s. Connect with Facebook again to renew it."
+msgstr ""
+
+#. translators: %s: date of the last run
+#: inc/class-admin-notices.php:56
+#, php-format
+msgid "The Facebook import has not run since %s. WP-Cron does not seem to fire on this site."
+msgstr ""
+
+#. translators: %s: date of the last run
+#: inc/class-admin-notices.php:57
+msgid "The Facebook import has never run. WP-Cron does not seem to fire on this site."
+msgstr ""
+
+#: inc/class-admin-page.php:29
+#: inc/class-admin-page.php:30
+#: inc/class-admin-page.php:75
+msgid "Facebook import"
+msgstr ""
+
+#: inc/class-admin-page.php:66
+#: inc/class-admin-page.php:395
+#: inc/class-facebook-login.php:75
+msgid "You are not allowed to manage the Facebook import."
+msgstr ""
+
+#: inc/class-admin-page.php:76
+msgid "Imports new posts from the Facebook Page, as drafts or published right away. Images are copied into the media library; posts with several images get an image carousel."
+msgstr ""
+
+#: inc/class-admin-page.php:82
+msgid "Settings"
+msgstr ""
+
+#: inc/class-admin-page.php:88
+msgid "Page ID"
+msgstr ""
+
+#: inc/class-admin-page.php:91
+msgid "The numeric ID of the Facebook Page."
+msgstr ""
+
+#: inc/class-admin-page.php:95
+msgid "Access token"
+msgstr ""
+
+#. translators: %s: last characters of the token
+#: inc/class-admin-page.php:101
+#, php-format
+msgid "A token ending in %s is saved. Leave the field empty to keep it."
+msgstr ""
+
+#. translators: %s: last characters of the token
+#: inc/class-admin-page.php:102
+msgid "No token saved. Use \"Connect with Facebook\" above, or paste a System User token or a Page token (see the README)."
+msgstr ""
+
+#: inc/class-admin-page.php:106
+msgid "Remove the saved token"
+msgstr ""
+
+#: inc/class-admin-page.php:111
+msgid "App ID"
+msgstr ""
+
+#: inc/class-admin-page.php:114
+msgid "Needed for \"Connect with Facebook\" and for the data access date. In the Meta app dashboard under App settings → Basic."
+msgstr ""
+
+#: inc/class-admin-page.php:118
+msgid "App secret"
+msgstr ""
+
+#. translators: %s: last characters of the app secret
+#: inc/class-admin-page.php:124
+#, php-format
+msgid "An app secret ending in %s is saved. Leave the field empty to keep it."
+msgstr ""
+
+#. translators: %s: last characters of the app secret
+#: inc/class-admin-page.php:125
+msgid "No app secret saved."
+msgstr ""
+
+#: inc/class-admin-page.php:129
+msgid "Remove the saved app secret"
+msgstr ""
+
+#: inc/class-admin-page.php:134
+msgid "Login configuration ID"
+msgstr ""
+
+#: inc/class-admin-page.php:137
+msgid "Optional. Only when the app uses a Facebook Login for Business configuration; leave empty to ask for the permissions directly."
+msgstr ""
+
+#: inc/class-admin-page.php:141
+msgid "Graph API version"
+msgstr ""
+
+#. translators: %s: default Graph API version
+#: inc/class-admin-page.php:146
+#, php-format
+msgid "Leave empty to use the plugin default (%s), which moves along with plugin updates."
+msgstr ""
+
+#: inc/class-admin-page.php:152
+msgid "Check for new posts"
+msgstr ""
+
+#: inc/class-admin-page.php:165
+msgid "Imported posts are"
+msgstr ""
+
+#: inc/class-admin-page.php:168
+msgid "Drafts, for an editor to publish"
+msgstr ""
+
+#: inc/class-admin-page.php:169
+msgid "Published right away"
+msgstr ""
+
+#: inc/class-admin-page.php:171
+msgid "Applies to posts imported from now on. Jetpack Social does not share imported posts, so they do not appear on the Facebook Page a second time."
+msgstr ""
+
+#: inc/class-admin-page.php:175
+msgid "Post author"
+msgstr ""
+
+#: inc/class-admin-page.php:184
+msgid "— First administrator —"
+msgstr ""
+
+#: inc/class-admin-page.php:192
+msgid "Category"
+msgstr ""
+
+#: inc/class-admin-page.php:202
+msgid "— Default category —"
+msgstr ""
+
+#: inc/class-admin-page.php:210
+msgid "Import posts newer than"
+msgstr ""
+
+#: inc/class-admin-page.php:213
+msgid "Optional. Keeps the first run from importing the whole history of the Page."
+msgstr ""
+
+#: inc/class-admin-page.php:217
+msgid "Save settings"
+msgstr ""
+
+#: inc/class-admin-page.php:227
+#: inc/class-admin-page.php:239
+msgid "Connect with Facebook"
+msgstr ""
+
+#: inc/class-admin-page.php:229
+msgid "Log in with a Facebook account that manages the Page. The plugin then stores a Page token itself. Facebook ends the access after 90 days; connecting again renews it, and you get a reminder two weeks before."
+msgstr ""
+
+#: inc/class-admin-page.php:231
+msgid "Add this exact URL to Valid OAuth Redirect URIs in the Meta app:"
+msgstr ""
+
+#: inc/class-admin-page.php:239
+msgid "Connect with Facebook again"
+msgstr ""
+
+#: inc/class-admin-page.php:248
+msgid "Save the Page ID, App ID and App secret below first."
+msgstr ""
+
+#: inc/class-admin-page.php:258
+#: inc/class-status.php:184
+msgid "never"
+msgstr ""
+
+#: inc/class-admin-page.php:261
+msgid "Status"
+msgstr ""
+
+#: inc/class-admin-page.php:263
+msgid "The Soli Image Carousel plugin is not active. Posts with several images still get the carousel block, but it shows nothing until that plugin is activated."
+msgstr ""
+
+#: inc/class-admin-page.php:268
+msgid "Last successful run"
+msgstr ""
+
+#: inc/class-admin-page.php:272
+msgid "Last run"
+msgstr ""
+
+#: inc/class-admin-page.php:276
+msgid "Last error"
+msgstr ""
+
+#. translators: %d: number of failed runs in a row
+#: inc/class-admin-page.php:284
+#, php-format
+msgid "(%d failed run in a row)"
+msgid_plural "(%d failed runs in a row)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: inc/class-admin-page.php:291
+msgid "none"
+msgstr ""
+
+#: inc/class-admin-page.php:296
+msgid "Newest imported Facebook post"
+msgstr ""
+
+#: inc/class-admin-page.php:297
+msgid "none yet"
+msgstr ""
+
+#: inc/class-admin-page.php:300
+msgid "Facebook data access until"
+msgstr ""
+
+#: inc/class-admin-page.php:306
+msgid "Connect with Facebook again before then."
+msgstr ""
+
+#: inc/class-admin-page.php:309
+msgid "unknown (needs the App ID and App secret)"
+msgstr ""
+
+#. translators: 1: date, 2: user name
+#: inc/class-admin-page.php:316
+#, php-format
+msgid "Connected on %1$s by %2$s."
+msgstr ""
+
+#: inc/class-admin-page.php:326
+msgid "Next scheduled run"
+msgstr ""
+
+#: inc/class-admin-page.php:327
+msgid "not scheduled (the import is not configured)"
+msgstr ""
+
+#: inc/class-admin-page.php:335
+msgid "Run import now"
+msgstr ""
+
+#: inc/class-admin-page.php:342
+msgid "Settings saved."
+msgstr ""
+
+#: inc/class-admin-page.php:344
+msgid "Some settings were not saved:"
+msgstr ""
+
+#: inc/class-admin-page.php:352
+msgid "Connected with Facebook. The Page token is saved."
+msgstr ""
+
+#: inc/class-admin-page.php:356
+msgid "Connecting with Facebook failed. The saved token was not changed."
+msgstr ""
+
+#: inc/class-admin-page.php:364
+msgid "An import is already running. Try again in a few minutes."
+msgstr ""
+
+#. translators: 1: number of posts created, 2: number of posts already imported
+#: inc/class-admin-page.php:370
+#, php-format
+msgid "Import finished: %1$d new post(s), %2$d already imported."
+msgstr ""
+
+#. translators: %d: number of posts left for the next run
+#: inc/class-admin-page.php:377
+#, php-format
+msgid "%d more wait for the next run."
+msgstr ""
+
+#: inc/class-admin-page.php:385
+msgid "View the imported posts"
+msgstr ""
+
+#: inc/class-cron.php:25
+msgid "Every 15 minutes"
+msgstr ""
+
+#: inc/class-facebook-login.php:44
+msgid "Enter the Page ID, App ID and App secret and save them first."
+msgstr ""
+
+#: inc/class-facebook-login.php:83
+msgid "The Facebook login could not be verified, or took longer than 15 minutes. Try again."
+msgstr ""
+
+#. translators: %s: reason given by Facebook
+#: inc/class-facebook-login.php:91
+#, php-format
+msgid "Facebook did not grant access: %s"
+msgstr ""
+
+#: inc/class-facebook-login.php:97
+msgid "Facebook returned without a login code. Try again."
+msgstr ""
+
+#. translators: %s: Facebook Page ID
+#: inc/class-facebook-login.php:125
+#, php-format
+msgid "The Facebook account you logged in with cannot reach Page %s. Log in with an account that has a role on that Page, and select the Page when Facebook asks which Pages to share."
+msgstr ""
+
+#. translators: %s: site name
+#: inc/class-facebook-login.php:174
+#, php-format
+msgid "[%s] Reconnect the Facebook import"
+msgstr ""
+
+#. translators: 1: date data access ends, 2: settings page URL
+#: inc/class-facebook-login.php:179
+#, php-format
+msgid ""
+"Facebook ends the import's access to the Page on %1$s. After that no new Facebook posts are imported.\n"
+"\n"
+"Open the settings page and click \"Connect with Facebook\" to renew it for another 90 days:\n"
+"%2$s"
+msgstr ""
+
+#: inc/class-graph-client.php:124
+msgid "Facebook did not return an access token."
+msgstr ""
+
+#. translators: %s: error message from the HTTP layer
+#: inc/class-graph-client.php:318
+#, php-format
+msgid "Could not reach Facebook: %s"
+msgstr ""
+
+#. translators: %d: HTTP status code
+#: inc/class-graph-client.php:337
+#, php-format
+msgid "Facebook returned an unexpected response (HTTP %d)."
+msgstr ""
+
+#: inc/class-graph-exception.php:37
+msgid "The System User behind the access token has no suitable role on this Page. Assign the Page to the System User in Meta Business Manager."
+msgstr ""
+
+#: inc/class-graph-exception.php:39
+msgid "The access token is invalid or has expired. Generate a new System User token in Meta Business Manager and save it on the settings page."
+msgstr ""
+
+#: inc/class-graph-exception.php:41
+msgid "The access token lacks a required permission or has no access to this Page. Check the permissions of the System User token and its access to the Page."
+msgstr ""
+
+#: inc/class-graph-exception.php:43
+msgid "Facebook is rate limiting requests. The import tries again on its next run."
+msgstr ""
+
+#: inc/class-graph-exception.php:45
+msgid "Facebook reported a temporary problem. The import tries again on its next run."
+msgstr ""
+
+#: inc/class-graph-exception.php:47
+msgid "Facebook rejected the request. Check the Page ID and the Graph API version."
+msgstr ""
+
+#: inc/class-graph-exception.php:49
+msgid "The Graph API returned an error."
+msgstr ""
+
+#. translators: 1: explanation, 2: Graph API error code, 3: HTTP status, 4: Meta's own error message
+#: inc/class-graph-exception.php:54
+#, php-format
+msgid "%1$s (Graph API error %2$s, HTTP %3$d: %4$s)"
+msgstr ""
+
+#: inc/class-importer.php:36
+msgid "The import is not configured: enter a Page ID and an access token."
+msgstr ""
+
+#. translators: 1: Facebook post link, 2: attempt number, 3: maximum attempts
+#: inc/class-importer.php:137
+#, php-format
+msgid "Facebook post %1$s was not imported (attempt %2$d of %3$d). It is retried on the next run; newer posts wait for it."
+msgstr ""
+
+#. translators: 1: Facebook post link, 2: number of images, 3: number of attempts
+#: inc/class-importer.php:148
+#, php-format
+msgid "Facebook post %1$s was imported without %2$d image(s) after %3$d attempts. Add them by hand."
+msgstr ""
+
+#. translators: 1: Facebook post id, 2: error message
+#: inc/class-importer.php:159
+#, php-format
+msgid "Could not create a post for Facebook post %1$s: %2$s"
+msgstr ""
+
+#. translators: 1: file name, 2: error message
+#: inc/class-media-importer.php:92
+#, php-format
+msgid "Image %1$s could not be downloaded: %2$s"
+msgstr ""
+
+#. translators: %s: date the Facebook post was published
+#: inc/class-post-builder.php:52
+#, php-format
+msgid "Facebook post from %s"
+msgstr ""
+
+#. translators: %s: link to the Facebook post
+#: inc/class-post-builder.php:83
+#, php-format
+msgid "This post contains a video. %s"
+msgstr ""
+
+#: inc/class-post-builder.php:84
+msgid "Watch it on Facebook"
+msgstr ""
+
+#: inc/class-settings.php:84
+msgid "The Page ID must contain digits only."
+msgstr ""
+
+#: inc/class-settings.php:94
+msgid "The access token contains characters a Facebook token never has. It was not saved."
+msgstr ""
+
+#: inc/class-settings.php:102
+msgid "The App ID must contain digits only."
+msgstr ""
+
+#: inc/class-settings.php:112
+msgid "The App secret must be 32 characters, 0-9 and a-f. It was not saved."
+msgstr ""
+
+#: inc/class-settings.php:120
+msgid "The login configuration ID must contain digits only."
+msgstr ""
+
+#: inc/class-settings.php:127
+msgid "The Graph API version must look like v27.0."
+msgstr ""
+
+#: inc/class-settings.php:146
+msgid "The date must be in the format YYYY-MM-DD."
+msgstr ""
+
+#. translators: 1: site name, 2: number of failed runs
+#: inc/class-status.php:174
+#, php-format
+msgid "[%1$s] Facebook import failed %2$d times in a row"
+msgstr ""
+
+#. translators: 1: number of failed runs, 2: error message, 3: date of the last successful run, 4: settings page URL
+#: inc/class-status.php:181
+#, php-format
+msgid ""
+"The Facebook import has failed %1$d times in a row. No new Facebook posts are being imported.\n"
+"\n"
+"Last error:\n"
+"%2$s\n"
+"\n"
+"Last successful run: %3$s\n"
+"\n"
+"Check the settings and run the import by hand:\n"
+"%4$s\n"
+"\n"
+"You get this email once per series of failures. The series ends with the next successful run."
+msgstr ""

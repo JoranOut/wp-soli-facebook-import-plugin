@@ -1,0 +1,31 @@
+{
+  "name": "wp-soli-facebook-import-plugin",
+  "version": "0.1.0",
+  "description": "Imports new posts from Soli's own Facebook Page as draft or published WordPress posts",
+  "scripts": {
+    "env:start": "node bin/wp-env-start.js",
+    "env:stop": "wp-env stop",
+    "env:reset": "wp-env clean all && node bin/wp-env-start.js",
+    "test:e2e": "wp-scripts test-playwright",
+    "test:e2e:debug": "wp-scripts test-playwright --debug",
+    "publish": "node ./publish.js",
+    "i18n:make-pot": "wp-env run cli -- sh -c \"cd wp-content/plugins/wp-soli-facebook-import-plugin && php -d memory_limit=1G /usr/local/bin/wp i18n make-pot . languages/soli-facebook-import.pot --domain=soli-facebook-import --exclude=node_modules,e2e,test-results,playwright-report,package-lock.json\"",
+    "i18n:make-mo": "wp-env run cli -- sh -c \"cd wp-content/plugins/wp-soli-facebook-import-plugin && php -d memory_limit=1G /usr/local/bin/wp i18n make-mo languages\"",
+    "i18n:build": "npm run i18n:make-pot && npm run i18n:make-mo"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "wordpress": {
+    "_comment": "Oldest supported WordPress branch. The e2e suite runs against the newest patch of this branch as well as the newest release, and the release workflows stamp it into the plugin's 'requires'. Raise it when production no longer runs it.",
+    "requiresAtLeast": "6.9"
+  },
+  "author": "Joran Out",
+  "license": "GPL-2.0-or-later",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@wordpress/env": "^12.1.0",
+    "@wordpress/scripts": "^37.0.0",
+    "archiver": "^8.0.0"
+  }
+}

@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check release conditions
+        id: check
+        run: |
+          # Check if current commit has a semver tag
+          TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+
+          # Check if commit is on main
+          ON_MAIN=$(git branch -r --contains HEAD | grep -q 'origin/main' && echo "true" || echo "false")
+
+          if [ -z "$TAG" ]; then
+            echo "No release tag found on this commit"
+            echo "should_release=false" >> $GITHUB_OUTPUT
+          elif [ "$ON_MAIN" != "true" ]; then
+            echo "Tagged commit is not on main branch yet"
+            echo "should_release=false" >> $GITHUB_OUTPUT
+          else
+            echo "Found release tag on main: $TAG"
+            echo "should_release=true" >> $GITHUB_OUTPUT
+            echo "tag=$TAG" >> $GITHUB_OUTPUT
+            echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Setup Node.js
+        if: steps.check.outputs.should_release == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.check.outputs.should_release == 'true'
+        run: npm ci
+
+      - name: Stamp the supported WordPress range
+        if: steps.check.outputs.should_release == 'true'
+        run: |
+          set -euo pipefail
+          # Both ends of the range come from what the e2e suite actually ran:
+          # 'tested' from wordpress.org's current release, 'requires' from the
+          # floor branch declared in package.json. test.yml runs a leg against
+          # each and fails if wp-env installed anything else, so neither number
+          # is a claim nobody checked.
+          WP=$(curl -sf https://api.wordpress.org/core/version-check/1.7/ \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).offers[0].current))')
+          FLOOR=$(node -p "require('./package.json').wordpress.requiresAtLeast")
+          test -n "$WP" && test -n "$FLOOR"
+
+          sed -i -E "s|('tested'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${WP}\2|" wp-soli-facebook-import-plugin.php
+          sed -i -E "s|('requires'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${FLOOR}\2|" wp-soli-facebook-import-plugin.php
+
+          for pair in "tested:${WP}" "requires:${FLOOR}"; do
+            key="${pair%%:*}"; val="${pair#*:}"
+            if ! grep -qE -- "'${key}'[[:space:]]*=>[[:space:]]*'${val}'" wp-soli-facebook-import-plugin.php; then
+              echo "::error::failed to stamp '${key}' => '${val}'"
+              exit 1
+            fi
+          done
+          echo "Stamped supported WordPress range: ${FLOOR} to ${WP}."
+
+      - name: Build package
+        if: steps.check.outputs.should_release == 'true'
+        # A classic plugin with no build step: publish.js zips the PHP as it is.
+        run: node ./publish.js
+
+      - name: Generate release notes
+        if: steps.check.outputs.should_release == 'true'
+        run: |
+          # Get previous tag
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+
+          if [ -z "$PREV_TAG" ]; then
+            # First release, get all commits
+            COMMITS=$(git log --pretty=format:"- %s" --no-merges)
+          else
+            # Get commits since previous tag
+            COMMITS=$(git log ${PREV_TAG}..HEAD --pretty=format:"- %s" --no-merges)
+          fi
+
+          # Write to file for multiline output
+          echo "## Changes" > release_notes.md
+          echo "" >> release_notes.md
+          echo "$COMMITS" >> release_notes.md
+          echo "" >> release_notes.md
+          echo "---" >> release_notes.md
+          echo "" >> release_notes.md
+          echo "**Full Changelog:** https://github.com/${{ github.repository }}/compare/${PREV_TAG}...${{ steps.check.outputs.tag }}" >> release_notes.md
+
+      - name: Create GitHub Release
+        if: steps.check.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.check.outputs.tag }}" \
+            --title "Release ${{ steps.check.outputs.version }}" \
+            --notes-file release_notes.md \
+            *.zip

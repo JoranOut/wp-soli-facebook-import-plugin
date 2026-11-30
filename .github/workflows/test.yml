@@ -1,0 +1,163 @@
+name: Test
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  e2e:
+    # One leg per WordPress version we claim to support. `floor` is the oldest
+    # supported branch, declared once in package.json as wordpress.requiresAtLeast
+    # and resolved here to its newest patch; `latest` is whatever wordpress.org
+    # currently ships. Production runs behind staging, so testing only the newest
+    # release would leave the version actually serving soli.nl unexercised.
+    name: e2e (WP ${{ matrix.channel }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [latest, floor]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve the WordPress version for this leg
+        id: wp
+        run: |
+          set -euo pipefail
+          FLOOR_BRANCH=$(node -p "require('./package.json').wordpress.requiresAtLeast")
+          LATEST=$(curl -sf https://api.wordpress.org/core/version-check/1.7/ \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).offers[0].current))')
+
+          if [ "${{ matrix.channel }}" = "latest" ]; then
+            VERSION="$LATEST"
+          else
+            # Newest patch on the floor branch, so security fixes are picked up
+            # without anyone editing the matrix.
+            VERSION=$(curl -sf https://api.wordpress.org/core/stable-check/1.0/ \
+              | FLOOR="$FLOOR_BRANCH" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+                  const f=process.env.FLOOR;
+                  const k=v=>v.split(".").map(Number);
+                  const c=Object.keys(JSON.parse(s)).filter(v=>v===f||v.startsWith(f+"."));
+                  if(!c.length){console.error("no releases on branch "+f);process.exit(1);}
+                  c.sort((a,b)=>{const x=k(a),y=k(b);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)-(y[i]||0);}return 0;});
+                  console.log(c[c.length-1]);
+                })')
+          fi
+
+          test -n "$VERSION"
+
+          # Both legs name their version as an explicit zip URL. Do not "simplify"
+          # the latest leg back to CORE="" and let wp-env pick the newest release:
+          #
+          # 1. wp-env's get-config-from-environment-vars.js guards the override
+          #    with `if ( process.env.WP_ENV_CORE )`, and an empty string is
+          #    falsy - so an empty CORE does not mean "newest", it means the
+          #    variable is ignored entirely and .wp-env.json decides.
+          # 2. .wp-env.json pins `core` to a wordpress.org zip, because
+          #    WordPress 7.0.4 shipped without its git tag and broke wp-env's
+          #    git-mirror resolution everywhere. That pin is deliberate and stays.
+          #
+          # Together those two make an empty CORE silently test whatever the pin
+          # happens to be, so the leg stops tracking latest the day the next
+          # release ships while still reporting itself as `e2e (WP latest)`.
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "WP_ENV_CORE=https://wordpress.org/wordpress-${VERSION}.zip" >> $GITHUB_ENV
+          echo "Leg '${{ matrix.channel }}' targets WordPress ${VERSION}"
+
+      # .wp-env.json loads the image carousel from a sibling checkout, the way
+      # the repos sit next to each other locally. The runner has no sibling, so
+      # check it out and build it; without build/ the block does not register.
+      - name: Check out the image carousel plugin
+        uses: actions/checkout@v6
+        with:
+          repository: JoranOut/wp-soli-image-carousel-plugin
+          path: carousel
+
+      - name: Build the image carousel plugin next to this repo
+        run: |
+          set -euo pipefail
+          mv carousel ../wp-soli-image-carousel-plugin
+          cd ../wp-soli-image-carousel-plugin
+          npm ci
+          npm run build
+          test -f build/blocks-manifest.php
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Start wp-env
+        run: npm run env:start
+
+      - name: Verify wp-env installed the version this leg targets
+        run: |
+          set -euo pipefail
+          # The release workflows stamp 'requires' and 'tested' from these same
+          # two numbers, so if wp-env quietly installed something else the plugin
+          # would advertise compatibility it never demonstrated.
+          # Note the run container is tests-cli, not tests.
+          RAW=$(npx @wordpress/env run tests-cli wp core version 2>&1 | tr -d '\r')
+          ACTUAL=$(printf '%s\n' "$RAW" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' | head -1 || true)
+          WANTED="${{ steps.wp.outputs.version }}"
+
+          if [ -z "$ACTUAL" ]; then
+            echo "::error::could not read the WordPress version from wp-env. Raw output:"
+            printf '%s\n' "$RAW"
+            exit 1
+          fi
+
+          echo "wp-env installed WordPress ${ACTUAL}; this leg targets ${WANTED}"
+          echo "WP ${ACTUAL} (${{ matrix.channel }})" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$ACTUAL" != "$WANTED" ]; then
+            echo "::error::wp-env installed ${ACTUAL} but this leg targets ${WANTED}."
+            echo "::error::Usual causes: .wp-env.json now pins a core version and overrides WP_ENV_CORE,"
+            echo "::error::or WordPress released mid-run (re-run the job)."
+            exit 1
+          fi
+
+      - name: Run Playwright tests
+        run: npm run test:e2e
+
+      - name: Upload test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.channel }}
+          path: playwright-report/
+          retention-days: 7
+
+  # Single required status check. The branch ruleset requires the context `test`,
+  # and a matrix job reports one context per leg (`e2e (latest)`, `e2e (floor)`)
+  # rather than a bare one - so this job exists to collapse the matrix back into
+  # the name the ruleset expects. Renaming the required check instead would need
+  # a careful non-atomic ruleset change; this needs none.
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    needs: e2e
+    if: always()
+
+    steps:
+      - name: Require every WordPress version to pass
+        run: |
+          set -euo pipefail
+          RESULT="${{ needs.e2e.result }}"
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::the e2e matrix did not pass (result: ${RESULT})"
+            exit 1
+          fi
+          echo "All WordPress versions passed."
