@@ -94,6 +94,18 @@ test.describe( 'Post titles', () => {
 		await expect( page.locator( '[data-field="titles"]' ) ).toContainText( LITE );
 	} );
 
+	test( 'a per-minute limit is waited out, and Flash still writes every title', async ( { page } ) => {
+		const started = Date.now();
+		const { posts, gemini } = await importPage( page, '1004', key( 'perminute' ) );
+
+		expect( posts.map( ( post ) => post.title ) ).toEqual( [ 'Flash: Paging een', 'Flash: Paging twee', 'Flash: Paging drie', 'Flash: Paging vier', 'Flash: Paging vijf' ] );
+		expect( posts.every( ( post ) => post.title_source === FLASH ) ).toBe( true );
+		expect( gemini.filter( ( call ) => call.model === FLASH ) ).toHaveLength( 6 );
+		expect( gemini.filter( ( call ) => call.model === LITE ) ).toHaveLength( 0 );
+		// 1.2s rounds up to 2, plus a second of margin.
+		expect( Date.now() - started ).toBeGreaterThan( 3000 );
+	} );
+
 	test( 'an answer that is not the requested JSON goes to Flash-Lite', async ( { page } ) => {
 		const { posts } = await importPage( page, '1001', key( 'rambling' ) );
 		expect( posts[ 0 ].title ).toBe( 'Lite: Zaterdag 12 oktober' );

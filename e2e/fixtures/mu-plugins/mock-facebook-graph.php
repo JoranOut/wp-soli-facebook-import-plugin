@@ -16,6 +16,7 @@
  * debug_token reports data access until the option soli_fb_e2e_data_access.
  * 1008 holds posts shaped like real Soli posts, for the title rules.
  * Gemini answers by API key: "gemini-key-good…" titles from every model,
+ * "gemini-key-perminute…" gives Flash's first call a 429 that asks to retry in 1.2s,
  * "gemini-key-flashquota…" gives 429 on Flash, "gemini-key-rambling…" gives
  * Flash an answer that is not the requested JSON, "gemini-key-down…" fails on
  * every model. A title is "{Flash|Lite}: {first three words of the post}", in
@@ -145,8 +146,9 @@ function soli_fb_e2e_gemini( $url, $args ) {
 	update_option( SOLI_FB_E2E_GEMINI, $calls, false );
 
 	$flash = ! str_contains( $model, 'lite' );
-	$error = function ( $http, $status, $message ) {
-		return soli_fb_e2e_response( array( 'error' => array( 'code' => $http, 'message' => $message, 'status' => $status ) ), $http );
+	$error = function ( $http, $status, $message, $retry = null ) {
+		$details = null === $retry ? array() : array( array( '@type' => 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay' => $retry ) );
+		return soli_fb_e2e_response( array( 'error' => array( 'code' => $http, 'message' => $message, 'status' => $status, 'details' => $details ) ), $http );
 	};
 	if ( ! str_starts_with( $key, 'gemini-key-' ) ) {
 		return $error( 400, 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.' );
@@ -155,7 +157,10 @@ function soli_fb_e2e_gemini( $url, $args ) {
 		return $flash ? $error( 503, 'UNAVAILABLE', 'The model is overloaded.' ) : $error( 429, 'RESOURCE_EXHAUSTED', 'Quota exceeded for metric generate_content_free_tier_requests.' );
 	}
 	if ( $flash && str_starts_with( $key, 'gemini-key-flashquota' ) ) {
-		return $error( 429, 'RESOURCE_EXHAUSTED', 'Quota exceeded for metric generate_content_free_tier_requests.' );
+		return $error( 429, 'RESOURCE_EXHAUSTED', 'Quota exceeded for metric generate_content_free_tier_requests, limit: 20 per day.', '43200s' );
+	}
+	if ( $flash && str_starts_with( $key, 'gemini-key-perminute' ) && 1 === count( array_filter( $calls, fn( $call ) => $call['model'] === $model ) ) ) {
+		return $error( 429, 'RESOURCE_EXHAUSTED', 'Quota exceeded for metric generate_content_free_tier_requests, limit: 5 per minute. Please retry in 1.2s.' );
 	}
 
 	$words  = implode( ' ', array_slice( preg_split( '/\s+/u', trim( $text ) ), 0, 3 ) );
