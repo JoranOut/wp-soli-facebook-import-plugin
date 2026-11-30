@@ -141,6 +141,7 @@ function soli_fb_e2e_gemini( $url, $args ) {
 		'method' => $args['method'] ?? '',
 		'prompt' => (string) ( $body['systemInstruction']['parts'][0]['text'] ?? '' ),
 		'text'   => $text,
+		'body'   => (string) $args['body'],
 		'config' => $body['generationConfig'] ?? null,
 	);
 	update_option( SOLI_FB_E2E_GEMINI, $calls, false );

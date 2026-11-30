@@ -62,6 +62,7 @@ test.describe( 'Post titles', () => {
 		expect( call.url ).toBe( `https://generativelanguage.googleapis.com/v1beta/models/${ FLASH }:generateContent` );
 		expect( call.text ).toContain( 'Harmonie orkest in de Dorpskerk' );
 		expect( call.prompt ).toContain( 'Muziekvereniging Soli' );
+		expect( call.prompt ).toContain( 'the way a marketer would' );
 		expect( call.config ).toEqual( {
 			responseMimeType: 'application/json',
 			responseJsonSchema: {
@@ -104,6 +105,16 @@ test.describe( 'Post titles', () => {
 		expect( gemini.filter( ( call ) => call.model === LITE ) ).toHaveLength( 0 );
 		// 1.2s rounds up to 2, plus a second of margin.
 		expect( Date.now() - started ).toBeGreaterThan( 3000 );
+	} );
+
+	test( 'Gemini gets only the text of a post, never its photos', async ( { page } ) => {
+		const { posts, gemini } = await importPage( page, '1003', key( 'good' ) );
+		expect( posts[ 0 ].title_source ).toBe( FLASH );
+
+		expect( gemini ).toHaveLength( 1 );
+		const body = JSON.parse( gemini[ 0 ].body );
+		expect( body.contents ).toEqual( [ { role: 'user', parts: [ { text: "Wat een avond! Foto's van het concert." } ] } ] );
+		expect( gemini[ 0 ].body ).not.toMatch( /inlineData|fileData|fbcdn|ph1003/i );
 	} );
 
 	test( 'an answer that is not the requested JSON goes to Flash-Lite', async ( { page } ) => {

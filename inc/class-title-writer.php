@@ -35,7 +35,13 @@ class Title_Writer {
 		'additionalProperties' => false,
 	);
 
-	const PROMPT = 'You write the title for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one title in the language of the post (usually Dutch). At most 70 characters. Say what happened or what is coming, with names and dates where they matter. No emoji, no hashtags, no quotation marks (an apostrophe, as in Soli\'s, is fine), no exclamation marks, no full stop at the end, no clickbait. Reply with JSON: {"title": "..."}.';
+	const PROMPT = 'You write the headline for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one headline in the language of the post (usually Dutch), at most 70 characters. '
+		. 'Write it the way a marketer would: short, lively and positive, so people want to read on. Lead with the highlight or the feeling, with Soli, an orchestra or the audience as the subject. Never summarise the post in a flat, factual sentence. '
+		. 'Wrong: Er waren dit weekend twee concerten. Right: Druk concertweekend voor Soli. '
+		. 'Wrong: De Bigband speelde zaterdag in de Dorpskerk. Right: Bigband laat de Dorpskerk swingen. '
+		. 'Wrong: Op 14 december is het kerstconcert. Right: Kerstconcert op 14 december: zet het in je agenda. '
+		. 'Keep a name or date when it is the news, as for a concert that is coming up. Stay true to the post: no facts, numbers or superlatives it does not support. '
+		. 'No emoji, no hashtags, no quotation marks (an apostrophe, as in Soli\'s, is fine), no exclamation marks, no full stop at the end, no clickbait questions or teasers. Reply with JSON: {"title": "..."}.';
 
 	/** A per-minute limit asks to wait a few seconds; a daily limit asks for hours and ends the model's run. */
 	const MAX_RETRY_DELAY = 30;
