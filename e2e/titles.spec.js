@@ -105,7 +105,8 @@ test.describe( 'Post titles', () => {
 
 		expect( posts.map( ( post ) => post.title ) ).toEqual( RULE_TITLES );
 		expect( posts.every( ( post ) => post.title_source === 'rules' ) ).toBe( true );
-		expect( gemini.filter( ( call ) => call.model === FLASH ) ).toHaveLength( 4 );
+		// An overloaded Flash is asked once, not once per post.
+		expect( gemini.filter( ( call ) => call.model === FLASH ) ).toHaveLength( 1 );
 		expect( gemini.filter( ( call ) => call.model === LITE ) ).toHaveLength( 1 );
 		expect( status.consecutive_failures ).toBe( 0 );
 		expect( status.last_error ).toBe( '' );
@@ -114,7 +115,7 @@ test.describe( 'Post titles', () => {
 		await page.goto( SETTINGS_PAGE );
 		const titles = page.locator( '[data-field="titles"]' );
 		await expect( titles ).toContainText( 'Failed on' );
-		await expect( titles ).toContainText( `${ FLASH }: HTTP 503: The model is overloaded.` );
+		await expect( titles ).toContainText( `${ LITE }: HTTP 429: Quota exceeded` );
 		expect( await page.content() ).not.toContain( key( 'down' ) );
 	} );
 

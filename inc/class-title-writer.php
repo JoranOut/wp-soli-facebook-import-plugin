@@ -37,7 +37,7 @@ class Title_Writer {
 
 	const PROMPT = 'You write the title for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one title in the language of the post (usually Dutch). At most 70 characters. Say what happened or what is coming, with names and dates where they matter. No emoji, no hashtags, no quotation marks, no exclamation marks, no full stop at the end, no clickbait. Reply with JSON: {"title": "..."}.';
 
-	/** Models that ran out of quota during this request; skipped for the rest of the run. */
+	/** Models that ran out of quota or were overloaded during this request; skipped for the rest of the run. */
 	private static array $exhausted = array();
 
 	/**
@@ -55,7 +55,7 @@ class Title_Writer {
 				}
 				$result = self::ask( $key, $model, $message );
 				if ( is_wp_error( $result ) ) {
-					if ( 'quota' === $result->get_error_code() ) {
+					if ( in_array( $result->get_error_code(), array( 'quota', 'unavailable' ), true ) ) {
 						self::$exhausted[ $model ] = true;
 					}
 					Status::record_title_error( $model, $result->get_error_message() );
@@ -131,7 +131,8 @@ class Title_Writer {
 				$status,
 				'' !== $detail ? $detail : __( 'no details', 'soli-facebook-import' )
 			);
-			return new \WP_Error( 429 === $status ? 'quota' : 'http', self::scrub( $text, $key ) );
+			$code = array( 429 => 'quota', 503 => 'unavailable' )[ $status ] ?? 'http';
+			return new \WP_Error( $code, self::scrub( $text, $key ) );
 		}
 
 		$text = '';
