@@ -94,6 +94,18 @@ test.describe( 'Post titles', () => {
 		await expect( page.locator( '[data-field="titles"]' ) ).toContainText( LITE );
 	} );
 
+	test( 'a per-minute limit is waited out, and Flash still writes every title', async ( { page } ) => {
+		const started = Date.now();
+		const { posts, gemini } = await importPage( page, '1004', key( 'perminute' ) );
+
+		expect( posts.map( ( post ) => post.title ) ).toEqual( [ 'Flash: Paging een', 'Flash: Paging twee', 'Flash: Paging drie', 'Flash: Paging vier', 'Flash: Paging vijf' ] );
+		expect( posts.every( ( post ) => post.title_source === FLASH ) ).toBe( true );
+		expect( gemini.filter( ( call ) => call.model === FLASH ) ).toHaveLength( 6 );
+		expect( gemini.filter( ( call ) => call.model === LITE ) ).toHaveLength( 0 );
+		// 1.2s rounds up to 2, plus a second of margin.
+		expect( Date.now() - started ).toBeGreaterThan( 3000 );
+	} );
+
 	test( 'an answer that is not the requested JSON goes to Flash-Lite', async ( { page } ) => {
 		const { posts } = await importPage( page, '1001', key( 'rambling' ) );
 		expect( posts[ 0 ].title ).toBe( 'Lite: Zaterdag 12 oktober' );
@@ -105,7 +117,8 @@ test.describe( 'Post titles', () => {
 
 		expect( posts.map( ( post ) => post.title ) ).toEqual( RULE_TITLES );
 		expect( posts.every( ( post ) => post.title_source === 'rules' ) ).toBe( true );
-		expect( gemini.filter( ( call ) => call.model === FLASH ) ).toHaveLength( 4 );
+		// An overloaded Flash is asked once, not once per post.
+		expect( gemini.filter( ( call ) => call.model === FLASH ) ).toHaveLength( 1 );
 		expect( gemini.filter( ( call ) => call.model === LITE ) ).toHaveLength( 1 );
 		expect( status.consecutive_failures ).toBe( 0 );
 		expect( status.last_error ).toBe( '' );
@@ -114,7 +127,7 @@ test.describe( 'Post titles', () => {
 		await page.goto( SETTINGS_PAGE );
 		const titles = page.locator( '[data-field="titles"]' );
 		await expect( titles ).toContainText( 'Failed on' );
-		await expect( titles ).toContainText( `${ FLASH }: HTTP 503: The model is overloaded.` );
+		await expect( titles ).toContainText( `${ LITE }: HTTP 429: Quota exceeded` );
 		expect( await page.content() ).not.toContain( key( 'down' ) );
 	} );
 
@@ -123,8 +136,11 @@ test.describe( 'Post titles', () => {
 		await expect( page.locator( '.notice-error' ) ).toContainText( 'The Gemini API key contains characters' );
 		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( '' );
 
-		await saveSettings( page, { geminiKey: key( 'good' ) } );
-		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( key( 'good' ) );
+		// Newer AI Studio keys contain a dot.
+		const dotted = 'gemini-key-good.AQ-0123456789abcdef';
+		await saveSettings( page, { geminiKey: dotted } );
+		await expect( page.locator( '.notice-error' ) ).toHaveCount( 0 );
+		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( dotted );
 
 		await saveSettings( page, { clearGeminiKey: true } );
 		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( '' );

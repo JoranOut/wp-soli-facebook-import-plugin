@@ -35,9 +35,17 @@ class Title_Writer {
 		'additionalProperties' => false,
 	);
 
-	const PROMPT = 'You write the title for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one title in the language of the post (usually Dutch). At most 70 characters. Say what happened or what is coming, with names and dates where they matter. No emoji, no hashtags, no quotation marks, no exclamation marks, no full stop at the end, no clickbait. Reply with JSON: {"title": "..."}.';
+	const PROMPT = 'You write the title for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one title in the language of the post (usually Dutch). At most 70 characters. Say what happened or what is coming, with names and dates where they matter. No emoji, no hashtags, no quotation marks (an apostrophe, as in Soli\'s, is fine), no exclamation marks, no full stop at the end, no clickbait. Reply with JSON: {"title": "..."}.';
 
-	/** Models that ran out of quota during this request; skipped for the rest of the run. */
+	/** A per-minute limit asks to wait a few seconds; a daily limit asks for hours and ends the model's run. */
+	const MAX_RETRY_DELAY = 30;
+
+	/** Seconds one import may spend waiting for per-minute limits. */
+	const MAX_TOTAL_WAIT = 90;
+
+	private static int $waited = 0;
+
+	/** Models that ran out of quota or were overloaded during this request; skipped for the rest of the run. */
 	private static array $exhausted = array();
 
 	/**
@@ -54,8 +62,11 @@ class Title_Writer {
 					continue;
 				}
 				$result = self::ask( $key, $model, $message );
+				if ( is_wp_error( $result ) && self::wait_for_retry( $result ) ) {
+					$result = self::ask( $key, $model, $message );
+				}
 				if ( is_wp_error( $result ) ) {
-					if ( 'quota' === $result->get_error_code() ) {
+					if ( in_array( $result->get_error_code(), array( 'quota', 'unavailable' ), true ) ) {
 						self::$exhausted[ $model ] = true;
 					}
 					Status::record_title_error( $model, $result->get_error_message() );
@@ -131,7 +142,8 @@ class Title_Writer {
 				$status,
 				'' !== $detail ? $detail : __( 'no details', 'soli-facebook-import' )
 			);
-			return new \WP_Error( 429 === $status ? 'quota' : 'http', self::scrub( $text, $key ) );
+			$code = array( 429 => 'quota', 503 => 'unavailable' )[ $status ] ?? 'http';
+			return new \WP_Error( $code, self::scrub( $text, $key ), array( 'retry_after' => self::retry_delay( $decoded ) ) );
 		}
 
 		$text = '';
@@ -154,6 +166,39 @@ class Title_Writer {
 			);
 		}
 		return $title;
+	}
+
+	/**
+	 * Sleeps through a per-minute limit when Gemini says the wait is short and
+	 * this import has not waited too long yet.
+	 */
+	private static function wait_for_retry( \WP_Error $error ): bool {
+		$delay = (float) ( $error->get_error_data()['retry_after'] ?? 0 );
+		if ( 'quota' !== $error->get_error_code() || $delay <= 0 || $delay > self::MAX_RETRY_DELAY ) {
+			return false;
+		}
+		$seconds = (int) ceil( $delay ) + 1;
+		if ( self::$waited + $seconds > self::MAX_TOTAL_WAIT ) {
+			return false;
+		}
+		self::$waited += $seconds;
+		sleep( (int) apply_filters( 'soli_fb_import_gemini_retry_sleep', $seconds ) );
+		return true;
+	}
+
+	/**
+	 * Seconds Gemini asks to wait, from RetryInfo or from "Please retry in 8.6s." in the message.
+	 */
+	private static function retry_delay( array $decoded ): float {
+		foreach ( (array) ( $decoded['error']['details'] ?? array() ) as $detail ) {
+			if ( is_array( $detail ) && isset( $detail['retryDelay'] ) && preg_match( '/^(\d+(?:\.\d+)?)s$/', (string) $detail['retryDelay'], $match ) ) {
+				return (float) $match[1];
+			}
+		}
+		if ( preg_match( '/retry in (\d+(?:\.\d+)?)s/i', (string) ( $decoded['error']['message'] ?? '' ), $match ) ) {
+			return (float) $match[1];
+		}
+		return 0.0;
 	}
 
 	/**
