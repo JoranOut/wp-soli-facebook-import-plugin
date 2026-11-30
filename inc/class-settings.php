@@ -126,7 +126,7 @@ class Settings {
 		if ( ! empty( $input['clear_gemini_api_key'] ) ) {
 			$clean['gemini_api_key'] = '';
 		} elseif ( '' !== $gemini ) {
-			if ( preg_match( '/^[A-Za-z0-9_\-]{20,200}$/', $gemini ) ) {
+			if ( preg_match( '/^[\x21-\x7E]{20,512}$/', $gemini ) ) {
 				$clean['gemini_api_key'] = $gemini;
 			} else {
 				$errors[] = __( 'The Gemini API key contains characters an API key never has. It was not saved.', 'soli-facebook-import' );

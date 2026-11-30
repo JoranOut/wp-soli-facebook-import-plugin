@@ -123,8 +123,11 @@ test.describe( 'Post titles', () => {
 		await expect( page.locator( '.notice-error' ) ).toContainText( 'The Gemini API key contains characters' );
 		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( '' );
 
-		await saveSettings( page, { geminiKey: key( 'good' ) } );
-		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( key( 'good' ) );
+		// Newer AI Studio keys contain a dot.
+		const dotted = 'gemini-key-good.AQ-0123456789abcdef';
+		await saveSettings( page, { geminiKey: dotted } );
+		await expect( page.locator( '.notice-error' ) ).toHaveCount( 0 );
+		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( dotted );
 
 		await saveSettings( page, { clearGeminiKey: true } );
 		expect( ( await importState( page, nonce ) ).settings.gemini_api_key ).toBe( '' );
