@@ -1,7 +1,8 @@
 <?php
 /**
- * The plugin's settings, stored in one option. The access token and the app
- * secret are stored as entered and never sent back to the browser in full.
+ * The plugin's settings, stored in one option. The access token, the app
+ * secret and the Gemini API key are stored as entered and never sent back to
+ * the browser in full.
  */
 
 namespace Soli\FacebookImport;
@@ -17,17 +18,18 @@ class Settings {
 	const INTERVALS = array( 'soli_fb_import_15min', 'hourly', 'twicedaily', 'daily' );
 
 	const DEFAULTS = array(
-		'page_id'      => '',
-		'access_token' => '',
-		'api_version'  => '',
-		'interval'     => 'hourly',
-		'author_id'    => 0,
-		'category_id'  => 0,
-		'since_date'   => '',
-		'app_id'       => '',
-		'app_secret'   => '',
-		'config_id'    => '',
-		'post_status'  => 'draft',
+		'page_id'        => '',
+		'access_token'   => '',
+		'api_version'    => '',
+		'interval'       => 'hourly',
+		'author_id'      => 0,
+		'category_id'    => 0,
+		'since_date'     => '',
+		'app_id'         => '',
+		'app_secret'     => '',
+		'config_id'      => '',
+		'post_status'    => 'draft',
+		'gemini_api_key' => '',
 	);
 
 	const POST_STATUSES = array( 'draft', 'publish' );
@@ -118,6 +120,17 @@ class Settings {
 			$clean['config_id'] = $config_id;
 		} else {
 			$errors[] = __( 'The login configuration ID must contain digits only.', 'soli-facebook-import' );
+		}
+
+		$gemini = trim( (string) ( $input['gemini_api_key'] ?? '' ) );
+		if ( ! empty( $input['clear_gemini_api_key'] ) ) {
+			$clean['gemini_api_key'] = '';
+		} elseif ( '' !== $gemini ) {
+			if ( preg_match( '/^[A-Za-z0-9_\-]{20,200}$/', $gemini ) ) {
+				$clean['gemini_api_key'] = $gemini;
+			} else {
+				$errors[] = __( 'The Gemini API key contains characters an API key never has. It was not saved.', 'soli-facebook-import' );
+			}
 		}
 
 		$version = trim( (string) ( $input['api_version'] ?? '' ) );

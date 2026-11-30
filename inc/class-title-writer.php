@@ -1,0 +1,180 @@
+<?php
+/**
+ * Picks the title of an imported post. With a Gemini API key it asks Gemini
+ * Flash, then Flash-Lite, and falls back to the rules in Post_Builder::title()
+ * when neither gives a usable title. Gemini never blocks an import.
+ */
+
+namespace Soli\FacebookImport;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class Title_Writer {
+
+	const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent';
+
+	/** Tried in this order. Override with the filter soli_fb_import_gemini_models. */
+	const MODELS = array( 'gemini-3.8-flash', 'gemini-3.5-flash-lite' );
+
+	const SOURCE_RULES = 'rules';
+
+	const MAX_INPUT = 4000;
+
+	/** maxLength is left out: Gemini ignores it, so clean() checks the length. */
+	const SCHEMA = array(
+		'type'                 => 'object',
+		'properties'           => array(
+			'title' => array(
+				'type'        => 'string',
+				'description' => 'The title, at most 70 characters.',
+			),
+		),
+		'required'             => array( 'title' ),
+		'additionalProperties' => false,
+	);
+
+	const PROMPT = 'You write the title for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one title in the language of the post (usually Dutch). At most 70 characters. Say what happened or what is coming, with names and dates where they matter. No emoji, no hashtags, no quotation marks, no exclamation marks, no full stop at the end, no clickbait. Reply with JSON: {"title": "..."}.';
+
+	/** Models that ran out of quota during this request; skipped for the rest of the run. */
+	private static array $exhausted = array();
+
+	/**
+	 * @return array{title: string, source: string}
+	 */
+	public static function title( string $message, int $created ): array {
+		$title  = '';
+		$source = self::SOURCE_RULES;
+
+		$key = (string) Settings::get( 'gemini_api_key' );
+		if ( '' !== $key && '' !== trim( $message ) ) {
+			foreach ( self::models() as $model ) {
+				if ( isset( self::$exhausted[ $model ] ) ) {
+					continue;
+				}
+				$result = self::ask( $key, $model, $message );
+				if ( is_wp_error( $result ) ) {
+					if ( 'quota' === $result->get_error_code() ) {
+						self::$exhausted[ $model ] = true;
+					}
+					Status::record_title_error( $model, $result->get_error_message() );
+					continue;
+				}
+				$title  = $result;
+				$source = $model;
+				Status::record_title_success( $model );
+				break;
+			}
+		}
+
+		if ( '' === $title ) {
+			$title = Post_Builder::title( $message, $created );
+		}
+
+		return array(
+			'title'  => (string) apply_filters( 'soli_fb_import_title', $title, $message, $created, $source ),
+			'source' => $source,
+		);
+	}
+
+	public static function models(): array {
+		$models = apply_filters( 'soli_fb_import_gemini_models', self::MODELS );
+		return array_values( array_filter( array_map( 'strval', (array) $models ), fn( $model ) => (bool) preg_match( '/^[a-z0-9.\-]+$/', $model ) ) );
+	}
+
+	/**
+	 * @return string|\WP_Error The cleaned title.
+	 */
+	private static function ask( string $key, string $model, string $message ) {
+		$body = array(
+			'systemInstruction' => array( 'parts' => array( array( 'text' => self::PROMPT ) ) ),
+			'contents'          => array(
+				array(
+					'role'  => 'user',
+					'parts' => array( array( 'text' => mb_substr( trim( $message ), 0, self::MAX_INPUT ) ) ),
+				),
+			),
+			'generationConfig'  => array(
+				'responseMimeType'   => 'application/json',
+				'responseJsonSchema' => self::SCHEMA,
+				// Room for the model's own thinking, which counts towards this limit.
+				'maxOutputTokens'    => 1024,
+			),
+		);
+
+		$response = wp_remote_post(
+			sprintf( self::ENDPOINT, rawurlencode( $model ) ),
+			array(
+				'timeout' => 20,
+				'headers' => array(
+					'Content-Type'   => 'application/json',
+					'x-goog-api-key' => $key,
+				),
+				'body'    => wp_json_encode( $body ),
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return new \WP_Error( 'http', self::scrub( $response->get_error_message(), $key ) );
+		}
+
+		$status  = (int) wp_remote_retrieve_response_code( $response );
+		$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		$decoded = is_array( $decoded ) ? $decoded : array();
+
+		if ( 200 !== $status ) {
+			$detail = (string) ( $decoded['error']['message'] ?? '' );
+			$text   = sprintf(
+				/* translators: 1: HTTP status code, 2: message from Gemini */
+				__( 'HTTP %1$d: %2$s', 'soli-facebook-import' ),
+				$status,
+				'' !== $detail ? $detail : __( 'no details', 'soli-facebook-import' )
+			);
+			return new \WP_Error( 429 === $status ? 'quota' : 'http', self::scrub( $text, $key ) );
+		}
+
+		$text = '';
+		foreach ( $decoded['candidates'][0]['content']['parts'] ?? array() as $part ) {
+			if ( empty( $part['thought'] ) && isset( $part['text'] ) ) {
+				$text .= (string) $part['text'];
+			}
+		}
+
+		$answer = json_decode( $text, true );
+		$title  = is_array( $answer ) && is_string( $answer['title'] ?? null ) ? self::clean( $answer['title'] ) : '';
+		if ( '' === $title ) {
+			$reason = (string) ( $decoded['promptFeedback']['blockReason'] ?? $decoded['candidates'][0]['finishReason'] ?? '' );
+			return new \WP_Error(
+				'unusable',
+				'' !== $reason
+					/* translators: %s: reason code from Gemini, such as SAFETY */
+					? sprintf( __( 'no usable title (%s)', 'soli-facebook-import' ), $reason )
+					: __( 'no usable title', 'soli-facebook-import' )
+			);
+		}
+		return $title;
+	}
+
+	/**
+	 * One line of plain text, without quotes, Markdown or a closing full stop.
+	 * Empty when the answer is not something that can be a title.
+	 */
+	public static function clean( string $text ): string {
+		$lines = array_values( array_filter( array_map( 'trim', preg_split( '/\R/u', wp_strip_all_tags( $text ) ) ) ) );
+		if ( 1 !== count( $lines ) ) {
+			return '';
+		}
+		$title = preg_replace( '/^(title|titel)\s*:\s*/iu', '', $lines[0] );
+		$title = trim( $title, " \t*_#\"'“”‘’«»" );
+		$title = rtrim( $title, '.' );
+		$title = trim( preg_replace( '/\s+/u', ' ', $title ) );
+
+		$length = mb_strlen( $title );
+		return ( $length >= 3 && $length <= 100 ) ? $title : '';
+	}
+
+	private static function scrub( string $message, string $key ): string {
+		return '' !== $key ? str_replace( $key, '[key]', $message ) : $message;
+	}
+}

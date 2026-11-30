@@ -32,6 +32,10 @@ class Status {
 		'data_access_expires'  => 0,
 		'data_access_checked'  => 0,
 		'reconnect_mailed'     => false,
+		'title_ok_time'        => 0,
+		'title_ok_model'       => '',
+		'title_error'          => '',
+		'title_error_time'     => 0,
 	);
 
 	public static function all(): array {
@@ -60,6 +64,20 @@ class Status {
 			$status['cursors'][ $page_id ] = $created;
 			self::save( $status );
 		}
+	}
+
+	public static function record_title_success( string $model ): void {
+		$status                   = self::all();
+		$status['title_ok_time']  = time();
+		$status['title_ok_model'] = $model;
+		self::save( $status );
+	}
+
+	public static function record_title_error( string $model, string $message ): void {
+		$status                     = self::all();
+		$status['title_error']      = $model . ': ' . $message;
+		$status['title_error_time'] = time();
+		self::save( $status );
 	}
 
 	/**

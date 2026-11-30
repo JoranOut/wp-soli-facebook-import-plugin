@@ -16,33 +16,19 @@ class Post_Builder {
 	const CAROUSEL_BLOCK = 'soli/image-carousel';
 
 	/**
-	 * First sentence of the first line, without URLs, shortened on a word
-	 * boundary. Falls back to "Facebook post from {date}" for posts without text.
+	 * First sentence of the first line, without URLs, hashtags and emoji, and
+	 * shortened at a comma or word boundary. Falls back to "Facebook post from
+	 * {date}" for posts without text.
 	 */
 	public static function title( string $message, int $created ): string {
-		$lines = preg_split( '/\R/u', $message );
-		$line  = '';
-		foreach ( $lines as $candidate ) {
-			$candidate = trim( preg_replace( '#https?://\S+#iu', '', $candidate ) );
-			if ( '' !== $candidate ) {
-				$line = $candidate;
-				break;
-			}
-		}
+		$line = self::first_line( $message );
 
 		// Cut at the first sentence end, unless that leaves a fragment.
 		if ( preg_match( '/^(.+?[.!?])(\s|$)/u', $line, $match ) && mb_strlen( $match[1] ) >= 15 ) {
 			$line = $match[1];
 		}
 
-		$line = trim( preg_replace( '/\s+/u', ' ', $line ) );
-
-		if ( mb_strlen( $line ) > self::TITLE_MAX ) {
-			$cut  = mb_substr( $line, 0, self::TITLE_MAX );
-			$last = mb_strrpos( $cut, ' ' );
-			$line = rtrim( false !== $last && $last > self::TITLE_MAX / 2 ? mb_substr( $cut, 0, $last ) : $cut, " \t,;:-–" ) . '…';
-		}
-
+		$line = self::shorten( $line );
 		if ( '' !== $line ) {
 			return $line;
 		}
@@ -52,6 +38,51 @@ class Post_Builder {
 			__( 'Facebook post from %s', 'soli-facebook-import' ),
 			wp_date( get_option( 'date_format' ), $created )
 		);
+	}
+
+	private static function first_line( string $message ): string {
+		foreach ( preg_split( '/\R/u', $message ) as $line ) {
+			$line = preg_replace( '#https?://\S+#iu', '', $line );
+			$line = preg_replace( '/(^|\s)#[\p{L}\p{N}_]+/u', '$1', $line );
+			$line = preg_replace( '/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}\x{20E3}\x{E0020}-\x{E007F}]/u', '', $line );
+			$line = rtrim( trim( preg_replace( '/\s+/u', ' ', $line ) ), ' :' );
+			if ( '' !== $line ) {
+				return self::unshout( $line );
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * "MUZIEK OP SCHOOT" becomes "Muziek op schoot". A line with any lowercase
+	 * letter is left alone, so names like "VG-concert" keep their capitals.
+	 */
+	private static function unshout( string $line ): string {
+		if ( preg_match( '/\p{Ll}/u', $line ) || preg_match_all( '/\p{Lu}/u', $line ) < 4 ) {
+			return $line;
+		}
+		$lower = mb_strtolower( $line );
+		return mb_strtoupper( mb_substr( $lower, 0, 1 ) ) . mb_substr( $lower, 1 );
+	}
+
+	/**
+	 * Shortens to TITLE_MAX at the last comma or dash when that keeps at least
+	 * half, otherwise at the last space.
+	 */
+	private static function shorten( string $line ): string {
+		if ( mb_strlen( $line ) <= self::TITLE_MAX ) {
+			return $line;
+		}
+		$cut  = mb_substr( $line, 0, self::TITLE_MAX );
+		$half = self::TITLE_MAX / 2;
+		if ( preg_match_all( '/[,;–—]/u', $cut, $marks, PREG_OFFSET_CAPTURE ) ) {
+			$last = mb_strlen( substr( $cut, 0, end( $marks[0] )[1] ) );
+			if ( $last >= $half ) {
+				return rtrim( mb_substr( $cut, 0, $last ) ) . '…';
+			}
+		}
+		$space = mb_strrpos( $cut, ' ' );
+		return rtrim( false !== $space && $space > $half ? mb_substr( $cut, 0, $space ) : $cut, " \t,;:-–" ) . '…';
 	}
 
 	/**

@@ -11,7 +11,8 @@ inc/class-status.php                option soli_fb_import_status: last run/succe
 inc/class-graph-client.php          /me/accounts → Page token, /{page}/posts with paging, ?ids=…&fields=images for full-size photos
 inc/class-graph-exception.php       Graph error codes → editor-facing messages
 inc/class-media-importer.php        picks photos from attachments/subattachments, sideloads them, reuses by _soli_fb_media_key
-inc/class-post-builder.php          title, paragraph blocks, soli/image-carousel block (serialize_block)
+inc/class-post-builder.php          rule-based title, paragraph blocks, soli/image-carousel block (serialize_block)
+inc/class-title-writer.php          title through Gemini (Flash, then Flash-Lite), falling back to Post_Builder::title()
 inc/class-importer.php              one run: lock, fetch, oldest first, dedupe, create post (draft or publish), advance cursor
 inc/class-cron.php                  hook soli_fb_import_run, 15-minute schedule, self-heal, overdue detection
 inc/class-admin-page.php            Settings → Facebook import, admin-post handlers soli_fb_import_save / soli_fb_import_run
@@ -23,13 +24,13 @@ e2e/fixtures/mu-plugins/            Graph + fbcdn mock and test-state REST route
 
 ## Data
 
-- Post meta: `_soli_fb_post_id` (dedupe key), `_soli_fb_permalink`, `_soli_fb_created_time`, `_soli_fb_missing_images` (only when imported without some images).
+- Post meta: `_soli_fb_title_source` (Gemini model or `rules`), `_soli_fb_post_id` (dedupe key), `_soli_fb_permalink`, `_soli_fb_created_time`, `_soli_fb_missing_images` (only when imported without some images).
 - Attachment meta: `_soli_fb_media_key` = `photo:{id}` or `url:{md5 of path}`.
 - Options: `soli_fb_import_settings`, `soli_fb_import_status`, `soli_fb_import_lock` (atomic `add_option`, stale after 15 min). Transient `soli_fb_import_flash_{user}` carries the run result across the redirect.
-- Settings also hold `app_id`, `app_secret` (masked like the token) and `config_id`. Status also holds `connected_at`, `connected_by`, `data_access_expires`, `data_access_checked`, `reconnect_mailed`.
+- Settings also hold `app_id`, `app_secret`, `gemini_api_key` (both masked like the token) and `config_id`. Status also holds `connected_at`, `connected_by`, `data_access_expires`, `data_access_checked`, `reconnect_mailed`, `title_ok_time`, `title_ok_model`, `title_error`, `title_error_time`.
 - Capability `soli_fb_import_manage`. Granted to the administrator role on activation, and once per `Access::VERSION` on `admin_init` (option `soli_fb_import_access_version`) for sites that updated without activating. Other users get it from outside the plugin: Soli manages user access with User Access Manager, so the plugin has no access screen (removed on 2026-11-27 at the owner's request). uninstall.php removes the capability from every role and user.
 - Transient `soli_fb_import_oauth_{user}` holds the login `state` for 15 minutes.
-- Filters: `soli_fb_import_mail_threshold` (default 3), `soli_fb_import_max_per_run` (default 10), `soli_fb_import_allow_social_share` (default false).
+- Filters: `soli_fb_import_mail_threshold` (default 3), `soli_fb_import_max_per_run` (default 10), `soli_fb_import_allow_social_share` (default false), `soli_fb_import_gemini_models` (default `Title_Writer::MODELS`), `soli_fb_import_title` (final title).
 
 ## Decisions
 
@@ -47,18 +48,22 @@ e2e/fixtures/mu-plugins/            Graph + fbcdn mock and test-state REST route
 - **Data access date** comes from `debug_token` with the app token `{id}|{secret}`. It is refreshed after a save or connect and at most daily from the import run (`Facebook_Login::daily_check()`), which also sends the one reminder mail 14 days ahead. Meta does not document whether data access expiry applies to Page tokens; the plugin assumes it does.
 - **Publishing** (setting `post_status` = `publish`): the post is inserted as a draft and published with `wp_update_post()` only after the attachments and featured image are set, so publish hooks see a complete post. The test checks that through a `transition_post_status` hook in the mock.
 - **Jetpack Social never shares an imported post** (`wpas_submit_post?`, checked against `projects/packages/publicize/src/class-publicize-base.php` in Automattic/jetpack trunk on 2026-11-27). Sharing would put the Facebook post back on the Page. Proven by removing the filter: the test failed.
+- **Titles through Gemini are optional and can never fail an import.** Requested by the owner on 2026-11-30 because Facebook posts have no title. Soli's Workspace for Nonprofits plan has the Gemini app but no API, so the key comes from the AI Studio free tier. Models are pinned (`gemini-3.8-flash`, then `gemini-3.5-flash-lite`): the `-latest` aliases could not be confirmed in the docs on 2026-11-30. A 429 marks the model as exhausted for the rest of the request; any other error tries the next model for the next post too. The key goes in the `x-goog-api-key` header, so it never appears in a URL or an error message. No `temperature` (ignored on Gemini 3.6+ and announced to become a 400) and no `thinkingConfig` (rejected by models without thinking); `maxOutputTokens` 1024 leaves room for thinking. JSON output through `responseMimeType: application/json` plus `responseJsonSchema` (`{title: string}`), the newer of the two schema fields, at the owner's choice. The schema has no `maxLength`: the docs read on 2026-11-30 say Gemini ignores it. Parts with `thought: true` are skipped. Invalid JSON counts as an unusable answer. `Title_Writer::clean()` rejects any title that is not one line of 3 to 100 characters.
+- **Rule-based titles**, from the real Page on 2026-11-30: the first line, without URLs, hashtags and emoji; an all-caps line goes to sentence case; a line longer than 80 characters is cut at the last comma or dash when that keeps at least half, otherwise at a word. Page 1008 in the mock holds posts shaped like the real ones.
 - Cron runs with no user; `Importer::run()` switches to the configured author for the run.
 
 ## Testing
 
 - Ports 8914 (dev) / 8915 (tests). `.wp-env.json` loads `../wp-soli-image-carousel-plugin`; CI checks it out and builds it there (`test.yml`). Without its `build/` the block does not register.
-- The mock in `e2e/fixtures/mu-plugins/mock-facebook-graph.php` picks a fixture by Page ID (1001 to 1007, listed in its header). Token `invalid-token` gets error 190. `/posts` only answers with `page-token-{id}`, so the tests prove the `/me/accounts` swap.
+- The mock in `e2e/fixtures/mu-plugins/mock-facebook-graph.php` picks a fixture by Page ID (1001 to 1008, listed in its header). It also answers Gemini by API key (`gemini-key-good|flashquota|rambling|down…`) and records each call, header included, for `e2e/titles.spec.js`. Token `invalid-token` gets error 190. `/posts` only answers with `page-token-{id}`, so the tests prove the `/me/accounts` swap.
 - Test-only REST routes `soli-fb-e2e/v1/state|reset|second-run` (manage_options), called through `?rest_route=`.
 - `e2e/connect.spec.js` never reaches facebook.com: Playwright does not route redirects, so the test catches the plugin's own 302 to the dialog with `route.fetch( { maxRedirects: 0 } )`, and blocks every facebook.com request. The mock answers `oauth/access_token` and `debug_token` for app `123456`; see its header.
 - `e2e/access.spec.js` creates the editor `fb-editor` through the test route `soli-fb-e2e/v1/user`, with `grant: true` giving it the capability directly.
 - `runImport()` waits for either `admin-post.php` or the redirect, so PHP output during the import (which breaks the redirect) fails as a diagnostic, not a timeout. The cron test reads stdout and stderr of `wp cron event run`.
 - PHP diagnostics proven on 2026-11-23: `echo $undefined_variable;` in `Admin_Page::render()` failed 16 of 17 tests; in `Post_Builder::content()` it failed the import specs and the cron test. Both reverted; 17 pass.
 - PHP diagnostics on the new paths proven on 2026-11-27: the injection in the access section of the settings page (since removed) failed all 8 connect and access tests; in `Facebook_Login::connect()` it failed the 2 tests that complete a login, as a diagnostic (`connect()` in the spec waits for either URL, like `runImport()`). Reverted; 27 pass.
+- PHP diagnostics in `Title_Writer::title()` proven on 2026-11-30: the injection failed the 5 title tests that import; removing the quota skip failed the 2 tests that count calls per model. Reverted; 35 pass.
+- Real Gemini API: not called. The request shape (`x-goog-api-key` header, `systemInstruction`, `generationConfig` with `responseJsonSchema`) follows the docs read on 2026-11-30, but neither the header nor `responseJsonSchema` appeared in a `generateContent` example there. A wrong field shows up as an HTTP 400 in the *Titles by Gemini* status row. Proof on 2026-11-30: going back to plain-text parsing failed the 3 tests that get a Gemini title.
 - Real Graph API: a real Page token (Graph API Explorer route) was created on 2026-11-27 and `/me/accounts` came back empty for a user whose Page access runs through a Business portfolio, which led to the Page-node fallback. The import itself and the OAuth flow have not run against the real API yet.
 
 ## Conventions
