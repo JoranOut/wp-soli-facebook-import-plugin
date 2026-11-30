@@ -172,6 +172,23 @@ class Admin_Page {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="soli-fb-gemini-key"><?php esc_html_e( 'Gemini API key', 'soli-facebook-import' ); ?></label></th>
+						<td>
+							<input type="password" class="regular-text" id="soli-fb-gemini-key" name="gemini_api_key" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( Settings::masked( 'gemini_api_key' ) ); ?>" />
+							<p class="description" id="soli-fb-gemini-key-state">
+								<?php
+								echo '' !== $settings['gemini_api_key']
+									? esc_html( sprintf( /* translators: %s: last characters of the API key */ __( 'A key ending in %s is saved. Leave the field empty to keep it.', 'soli-facebook-import' ), substr( $settings['gemini_api_key'], -4 ) ) )
+									: esc_html__( 'Optional. Without a key, the title is taken from the first line of the Facebook post.', 'soli-facebook-import' );
+								?>
+							</p>
+							<p class="description"><?php esc_html_e( 'With a key from Google AI Studio (aistudio.google.com), Gemini Flash writes the titles, or Gemini Flash-Lite when Flash is over its limit. When both fail, the first line is used and the import carries on. The text of each imported post is sent to Google.', 'soli-facebook-import' ); ?></p>
+							<?php if ( '' !== $settings['gemini_api_key'] ) : ?>
+								<label><input type="checkbox" name="clear_gemini_api_key" value="1" /> <?php esc_html_e( 'Remove the saved key', 'soli-facebook-import' ); ?></label>
+							<?php endif; ?>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><label for="soli-fb-author"><?php esc_html_e( 'Post author', 'soli-facebook-import' ); ?></label></th>
 						<td>
 							<?php
@@ -318,6 +335,37 @@ class Admin_Page {
 									$by ? $by->display_name : '?'
 								)
 							);
+						}
+						?>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Titles by Gemini', 'soli-facebook-import' ); ?></th>
+					<td data-field="titles">
+						<?php
+						if ( '' === (string) Settings::get( 'gemini_api_key' ) ) {
+							esc_html_e( 'off (no API key; titles come from the first line)', 'soli-facebook-import' );
+						} elseif ( $status['title_ok_time'] ) {
+							echo esc_html(
+								sprintf(
+									/* translators: 1: date, 2: Gemini model name */
+									__( 'Last title written on %1$s by %2$s.', 'soli-facebook-import' ),
+									wp_date( $format, $status['title_ok_time'] ),
+									$status['title_ok_model']
+								)
+							);
+						} else {
+							esc_html_e( 'no title written yet', 'soli-facebook-import' );
+						}
+						if ( '' !== (string) Settings::get( 'gemini_api_key' ) && $status['title_error_time'] > $status['title_ok_time'] ) {
+							echo '<br /><strong>' . esc_html(
+								sprintf(
+									/* translators: 1: date, 2: model and error message */
+									__( 'Failed on %1$s: %2$s', 'soli-facebook-import' ),
+									wp_date( $format, $status['title_error_time'] ),
+									$status['title_error']
+								)
+							) . '</strong>';
 						}
 						?>
 					</td>

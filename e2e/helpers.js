@@ -225,10 +225,16 @@ async function importState( page, nonce ) {
  * @param {import('@playwright/test').Page} page
  * @param {Object}                          settings
  */
-async function saveSettings( page, { pageId, token, interval, sinceDate, apiVersion, appId, appSecret, configId, postStatus } ) {
+async function saveSettings( page, { pageId, token, interval, sinceDate, apiVersion, appId, appSecret, configId, postStatus, geminiKey, clearGeminiKey } ) {
 	await page.goto( SETTINGS_PAGE );
 	if ( postStatus !== undefined ) {
 		await page.selectOption( '#soli-fb-post-status', postStatus );
+	}
+	if ( geminiKey !== undefined ) {
+		await page.fill( '#soli-fb-gemini-key', geminiKey );
+	}
+	if ( clearGeminiKey ) {
+		await page.check( 'input[name="clear_gemini_api_key"]' );
 	}
 	if ( appId !== undefined ) {
 		await page.fill( '#soli-fb-app-id', appId );

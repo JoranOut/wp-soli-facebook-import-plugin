@@ -18,7 +18,7 @@ Imports new posts from Soli's own Facebook Page into [soli.nl](https://www.soli.
 ## What it does
 
 - Polls `GET /{page-id}/posts` on WP-Cron (every 15 minutes, hourly, twice daily or daily) and on the "Run import now" button.
-- Creates one post per Facebook post, dated at the Facebook publish time. The title is the first sentence of the first line, cut at 80 characters. A post without text gets "Facebook-bericht van {datum}".
+- Creates one post per Facebook post, dated at the Facebook publish time. With a Gemini API key, Gemini writes the title (see [Titles](#titles)). Without one, the title is the first sentence of the first line, without links, hashtags and emoji, at most 80 characters. A line in capitals ("MUZIEK OP SCHOOT") becomes "Muziek op schoot". A post without text gets "Facebook-bericht van {datum}".
 - Copies every photo into the media library in its largest size. It never links to fbcdn, whose URLs are signed and expire.
   - One photo: featured image.
   - Several photos (album): the first is the featured image, and the post gets a `soli/image-carousel` block with all of them. The carousel needs [wp-soli-image-carousel-plugin](https://github.com/JoranOut/wp-soli-image-carousel-plugin).
@@ -81,6 +81,23 @@ The token belongs to your personal Facebook account. It stops working when you l
 
 If the app has *Require app secret* switched on under Settings → Advanced, every call needs an `appsecret_proof`. The plugin does not send one, so leave that switch off.
 
+## Titles
+
+Facebook posts have no title, so the plugin makes one. Start a Facebook post with a short headline line and the plugin uses that line as the title.
+
+For better titles, add a Gemini API key on the settings page:
+
+1. Sign in to [Google AI Studio](https://aistudio.google.com) with a Soli Google account and create an API key. If AI Studio is blocked, a Workspace admin has to switch it on for the organisation. The Gemini app in Soli's Workspace for Nonprofits plan does not include API access; the key is separate.
+2. Paste the key into *Gemini API key* and save.
+
+For each imported post, the plugin sends the post text to `gemini-3.8-flash` and asks for a Dutch title of at most 70 characters. When Flash returns an error or an answer that is not one line, the plugin asks `gemini-3.5-flash-lite`. When Flash runs out of quota (HTTP 429), the plugin skips it for the rest of that run. When both fail, the title comes from the first line and the import carries on; the status table shows the last Gemini error under *Titles by Gemini*. Gemini never makes an import fail.
+
+The free tier caps requests per model per day and resets at 09:00 Dutch time. Google changes those caps without notice; AI Studio shows the current ones for your project. A few posts a week fit easily. A first import of many posts can use up Flash, and Flash-Lite then writes the rest.
+
+Google may retire these model names. A retired model returns an error, and the plugin moves on to the next model or the rules. To change the models without a release, use the filter `soli_fb_import_gemini_models`. The filter `soli_fb_import_title` gets the final title, the post text, the timestamp and the source (model name or `rules`).
+
+The post meta `_soli_fb_title_source` records which model or rule wrote each title.
+
 ## When it fails
 
 | Symptom on the settings page | Cause and fix |
@@ -96,6 +113,7 @@ If the app has *Require app secret* switched on under Settings → Advanced, eve
 | "cannot reach Page …" | The account you logged in with has no role on the Page, or you did not select the Page in the dialog. |
 | "Can't load URL" in the Facebook dialog | The redirect URL is missing from Valid OAuth Redirect URIs, or differs from the one on the settings page. |
 | "Facebook ends the import's access…" warning | Data access ends within two weeks. Click *Connect with Facebook again*. |
+| "Titles by Gemini: Failed on…" | Gemini refused or was out of quota, and the rules wrote the title. HTTP 400 or 401 means the key is wrong; HTTP 429 means the daily limit is reached; HTTP 404 means Google retired the model. |
 | An image fails to download | The plugin retries the post on the next two runs, then imports it without that image and says so. Add the image by hand. |
 
 The Graph API version defaults to the plugin constant `SOLI_FACEBOOK_IMPORT__GRAPH_API_VERSION` (`v27.0`, released 2026-11-04). Meta retires each version about two years after release ([changelog](https://developers.facebook.com/docs/graph-api/changelog)). Bump the constant in a plugin release; the settings field is for an emergency override.

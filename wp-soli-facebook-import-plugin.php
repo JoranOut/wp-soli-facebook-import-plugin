@@ -31,6 +31,7 @@ require_once __DIR__ . '/inc/class-status.php';
 require_once __DIR__ . '/inc/class-graph-exception.php';
 require_once __DIR__ . '/inc/class-graph-client.php';
 require_once __DIR__ . '/inc/class-post-builder.php';
+require_once __DIR__ . '/inc/class-title-writer.php';
 require_once __DIR__ . '/inc/class-media-importer.php';
 require_once __DIR__ . '/inc/class-importer.php';
 require_once __DIR__ . '/inc/class-cron.php';

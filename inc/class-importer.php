@@ -16,6 +16,7 @@ class Importer {
 	const PERMALINK_META  = '_soli_fb_permalink';
 	const CREATED_META    = '_soli_fb_created_time';
 	const MISSING_META    = '_soli_fb_missing_images';
+	const TITLE_META      = '_soli_fb_title_source';
 	const LOCK_OPTION     = 'soli_fb_import_lock';
 	const LOCK_TTL        = 15 * MINUTE_IN_SECONDS;
 	const MAX_PER_RUN     = 10;
@@ -178,11 +179,12 @@ class Importer {
 		$permalink = esc_url_raw( (string) ( $post['permalink_url'] ?? '' ) );
 		$date_gmt  = gmdate( 'Y-m-d H:i:s', $created );
 		$category  = (int) Settings::get( 'category_id' );
+		$title     = Title_Writer::title( $message, $created );
 
 		$postarr = array(
 			'post_type'     => 'post',
 			'post_status'   => 'draft',
-			'post_title'    => Post_Builder::title( $message, $created ),
+			'post_title'    => $title['title'],
 			'post_content'  => Post_Builder::content( $message, $attachment_ids, $has_video, $permalink ),
 			'post_author'   => $author,
 			'post_date'     => get_date_from_gmt( $date_gmt ),
@@ -191,6 +193,7 @@ class Importer {
 				self::POST_ID_META   => (string) $post['id'],
 				self::PERMALINK_META => $permalink,
 				self::CREATED_META   => (string) ( $post['created_time'] ?? '' ),
+				self::TITLE_META     => $title['source'],
 			),
 		);
 		if ( $category ) {

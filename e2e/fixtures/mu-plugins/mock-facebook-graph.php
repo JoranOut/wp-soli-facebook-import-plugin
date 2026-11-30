@@ -3,7 +3,7 @@
  * Plugin Name: Mock Facebook Graph API (e2e fixture)
  * Description: Answers Graph API and fbcdn requests locally, keyed by Page ID, and exposes test state over REST. Only mapped into the wp-env tests environment.
  *
- * Fixture pages:
+ * Fixture pages (1008 is described further down):
  *   1001 text only            1002 one photo           1003 album of five photos
  *   1004 five posts over three pages                   1005 cursor (second run adds a newer and an older post)
  *   1006 video                1007 photo whose download always fails
@@ -14,6 +14,11 @@
  * "short-user-token", which extends to "long-user-token"; that one lists the
  * fixture Pages in /me/accounts. Code "no-page-code" gives a user without Pages.
  * debug_token reports data access until the option soli_fb_e2e_data_access.
+ * 1008 holds posts shaped like real Soli posts, for the title rules.
+ * Gemini answers by API key: "gemini-key-good…" titles from every model,
+ * "gemini-key-flashquota…" gives 429 on Flash, "gemini-key-rambling…" gives
+ * Flash a three-line answer, "gemini-key-down…" fails on every model. A title is
+ * "{Flash|Lite}: {first three words of the post}".
  */
 
 const SOLI_FB_E2E_REQUESTS = 'soli_fb_e2e_requests';
@@ -22,6 +27,7 @@ const SOLI_FB_E2E_FLAG     = 'soli_fb_e2e_second_run';
 const SOLI_FB_E2E_ACCESS   = 'soli_fb_e2e_data_access';
 const SOLI_FB_E2E_APP      = '123456';
 const SOLI_FB_E2E_SECRET   = '0123456789abcdef0123456789abcdef';
+const SOLI_FB_E2E_GEMINI   = 'soli_fb_e2e_gemini';
 
 function soli_fb_e2e_response( $body, $code = 200 ) {
 	return array(
@@ -94,6 +100,15 @@ function soli_fb_e2e_posts( $page ) {
 			return array( array( soli_fb_e2e_post( $page, 3, '2026-10-20T10:00:00+0000', 'Cursor C' ), $b, soli_fb_e2e_post( $page, 1, '2026-10-01T10:00:00+0000', 'Cursor A' ) ) );
 		case '1006':
 			return array( array( soli_fb_e2e_post( $page, 1, '2026-10-08T12:00:00+0000', 'Bekijk de video van de taptoe', array( array( 'type' => 'video_inline', 'media' => array( 'image' => array( 'src' => soli_fb_e2e_cdn( 'vid1006', 'small' ) ), 'source' => 'https://video.fams1-1.fbcdn.net/v/video1006.mp4' ), 'target' => array( 'id' => 'vid1006' ) ) ) ) ) );
+		case '1008':
+			return array(
+				array(
+					soli_fb_e2e_post( $page, 4, '2026-11-04T10:00:00+0000', "MUZIEK OP SCHOOT\nBij voldoende deelname start op vrijdag 11 december een nieuwe serie lessen." ),
+					soli_fb_e2e_post( $page, 3, '2026-11-03T10:00:00+0000', 'Trots op ons twirlteam! #Sinterklaas #intocht' ),
+					soli_fb_e2e_post( $page, 2, '2026-11-02T10:00:00+0000', "📅 Zondag 15 november: Bigband Festival in De Volharding 🎺\n📍 Haarlem" ),
+					soli_fb_e2e_post( $page, 1, '2026-11-01T10:00:00+0000', 'Vandaag liet de  Pietenband,  aangevuld met twirlpietjes,  weer goed van zich horen tijdens de intocht van Sinterklaas in IJmuiden.' ),
+				),
+			);
 		case '1007':
 			return array( array( soli_fb_e2e_post( $page, 1, '2026-10-09T12:00:00+0000', 'Kapotte foto', array( soli_fb_e2e_photo( 'broken1007' ) ) ) ) );
 	}
@@ -108,6 +123,64 @@ function soli_fb_e2e_jpeg( $width, $height, $seed ) {
 	imagejpeg( $image, null, 80 );
 	imagedestroy( $image );
 	return ob_get_clean();
+}
+
+function soli_fb_e2e_gemini( $url, $args ) {
+	$model = preg_match( '#/models/([^/:]+):generateContent$#', (string) wp_parse_url( $url, PHP_URL_PATH ), $m ) ? $m[1] : '';
+	$key   = (string) ( $args['headers']['x-goog-api-key'] ?? '' );
+	$body  = json_decode( (string) $args['body'], true );
+	$text  = (string) ( $body['contents'][0]['parts'][0]['text'] ?? '' );
+
+	$calls   = get_option( SOLI_FB_E2E_GEMINI, array() );
+	$calls[] = array(
+		'url'    => $url,
+		'model'  => $model,
+		'key'    => $key,
+		'method' => $args['method'] ?? '',
+		'prompt' => (string) ( $body['systemInstruction']['parts'][0]['text'] ?? '' ),
+		'text'   => $text,
+		'config' => $body['generationConfig'] ?? null,
+	);
+	update_option( SOLI_FB_E2E_GEMINI, $calls, false );
+
+	$flash = ! str_contains( $model, 'lite' );
+	$error = function ( $http, $status, $message ) {
+		return soli_fb_e2e_response( array( 'error' => array( 'code' => $http, 'message' => $message, 'status' => $status ) ), $http );
+	};
+	if ( ! str_starts_with( $key, 'gemini-key-' ) ) {
+		return $error( 400, 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.' );
+	}
+	if ( str_starts_with( $key, 'gemini-key-down' ) ) {
+		return $flash ? $error( 503, 'UNAVAILABLE', 'The model is overloaded.' ) : $error( 429, 'RESOURCE_EXHAUSTED', 'Quota exceeded for metric generate_content_free_tier_requests.' );
+	}
+	if ( $flash && str_starts_with( $key, 'gemini-key-flashquota' ) ) {
+		return $error( 429, 'RESOURCE_EXHAUSTED', 'Quota exceeded for metric generate_content_free_tier_requests.' );
+	}
+
+	$words  = implode( ' ', array_slice( preg_split( '/\s+/u', trim( $text ) ), 0, 3 ) );
+	$answer = ( $flash ? 'Flash' : 'Lite' ) . ': ' . $words;
+	if ( $flash && str_starts_with( $key, 'gemini-key-rambling' ) ) {
+		$answer = "Hier zijn drie titels:\n1. Een\n2. Twee";
+	} else {
+		$answer = '**"' . $answer . '."**';
+	}
+
+	return soli_fb_e2e_response(
+		array(
+			'candidates' => array(
+				array(
+					'content'      => array(
+						'role'  => 'model',
+						'parts' => array(
+							array( 'text' => 'Thinking about a title.', 'thought' => true ),
+							array( 'text' => $answer ),
+						),
+					),
+					'finishReason' => 'STOP',
+				),
+			),
+		)
+	);
 }
 
 add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
@@ -128,6 +201,10 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 			return $response;
 		}
 		return soli_fb_e2e_response( $jpeg );
+	}
+
+	if ( 'generativelanguage.googleapis.com' === $host ) {
+		return soli_fb_e2e_gemini( $url, $args );
 	}
 
 	if ( 'graph.facebook.com' !== $host ) {
@@ -199,7 +276,7 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 			return soli_fb_e2e_response( array( 'data' => array() ) );
 		}
 		$data = array();
-		foreach ( array( '1001', '1002', '1003', '1004', '1005', '1006', '1007' ) as $id ) {
+		foreach ( array( '1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008' ) as $id ) {
 			$data[] = array( 'id' => $id, 'access_token' => "page-token-{$id}" );
 		}
 		return soli_fb_e2e_response( array( 'data' => $data ) );
@@ -299,6 +376,7 @@ function soli_fb_e2e_imported_posts() {
 				'featured_width' => (int) ( $meta['width'] ?? 0 ),
 				'attached'       => get_posts( array( 'post_type' => 'attachment', 'post_parent' => $id, 'fields' => 'ids', 'posts_per_page' => -1, 'orderby' => 'ID', 'order' => 'ASC' ) ),
 				'fb_id'          => get_post_meta( $id, '_soli_fb_post_id', true ),
+				'title_source'   => get_post_meta( $id, '_soli_fb_title_source', true ),
 				'permalink'      => get_post_meta( $id, '_soli_fb_permalink', true ),
 				'created_time'   => get_post_meta( $id, '_soli_fb_created_time', true ),
 				'missing_images' => (int) get_post_meta( $id, '_soli_fb_missing_images', true ),
@@ -322,6 +400,7 @@ add_action( 'rest_api_init', function () {
 			$event = wp_get_scheduled_event( 'soli_fb_import_run' );
 			return array(
 				'requests' => get_option( SOLI_FB_E2E_REQUESTS, array() ),
+				'gemini'   => get_option( SOLI_FB_E2E_GEMINI, array() ),
 				'mails'    => get_option( SOLI_FB_E2E_MAILS, array() ),
 				'posts'    => soli_fb_e2e_imported_posts(),
 				'media_count' => count( get_posts( array( 'post_type' => 'attachment', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids', 'meta_key' => '_soli_fb_media_key' ) ) ),
@@ -344,7 +423,7 @@ add_action( 'rest_api_init', function () {
 			foreach ( $posts as $id ) {
 				wp_delete_post( $id, true );
 			}
-			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS ) as $option ) {
+			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI ) as $option ) {
 				delete_option( $option );
 			}
 			wp_clear_scheduled_hook( 'soli_fb_import_run' );
