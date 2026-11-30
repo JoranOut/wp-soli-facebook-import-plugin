@@ -62,7 +62,16 @@ test.describe( 'Post titles', () => {
 		expect( call.url ).toBe( `https://generativelanguage.googleapis.com/v1beta/models/${ FLASH }:generateContent` );
 		expect( call.text ).toContain( 'Harmonie orkest in de Dorpskerk' );
 		expect( call.prompt ).toContain( 'Muziekvereniging Soli' );
-		expect( call.config ).toEqual( { maxOutputTokens: 1024 } );
+		expect( call.config ).toEqual( {
+			responseMimeType: 'application/json',
+			responseJsonSchema: {
+				type: 'object',
+				properties: { title: { type: 'string', description: 'The title, at most 70 characters.' } },
+				required: [ 'title' ],
+				additionalProperties: false,
+			},
+			maxOutputTokens: 1024,
+		} );
 
 		await page.goto( SETTINGS_PAGE );
 		await expectNoPhpDiagnostics( page );
@@ -85,7 +94,7 @@ test.describe( 'Post titles', () => {
 		await expect( page.locator( '[data-field="titles"]' ) ).toContainText( LITE );
 	} );
 
-	test( 'an answer that is not a title goes to Flash-Lite', async ( { page } ) => {
+	test( 'an answer that is not the requested JSON goes to Flash-Lite', async ( { page } ) => {
 		const { posts } = await importPage( page, '1001', key( 'rambling' ) );
 		expect( posts[ 0 ].title ).toBe( 'Lite: Zaterdag 12 oktober' );
 		expect( posts[ 0 ].title_source ).toBe( LITE );

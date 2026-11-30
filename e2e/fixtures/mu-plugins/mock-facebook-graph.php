@@ -17,8 +17,9 @@
  * 1008 holds posts shaped like real Soli posts, for the title rules.
  * Gemini answers by API key: "gemini-key-good…" titles from every model,
  * "gemini-key-flashquota…" gives 429 on Flash, "gemini-key-rambling…" gives
- * Flash a three-line answer, "gemini-key-down…" fails on every model. A title is
- * "{Flash|Lite}: {first three words of the post}".
+ * Flash an answer that is not the requested JSON, "gemini-key-down…" fails on
+ * every model. A title is "{Flash|Lite}: {first three words of the post}", in
+ * JSON only when the request asks for application/json.
  */
 
 const SOLI_FB_E2E_REQUESTS = 'soli_fb_e2e_requests';
@@ -159,10 +160,12 @@ function soli_fb_e2e_gemini( $url, $args ) {
 
 	$words  = implode( ' ', array_slice( preg_split( '/\s+/u', trim( $text ) ), 0, 3 ) );
 	$answer = ( $flash ? 'Flash' : 'Lite' ) . ': ' . $words;
-	if ( $flash && str_starts_with( $key, 'gemini-key-rambling' ) ) {
-		$answer = "Hier zijn drie titels:\n1. Een\n2. Twee";
+	if ( 'application/json' !== ( $body['generationConfig']['responseMimeType'] ?? '' ) ) {
+		$answer = $answer . '.';
+	} elseif ( $flash && str_starts_with( $key, 'gemini-key-rambling' ) ) {
+		$answer = "Hier zijn drie titels:\n```json\n{\"titles\": [\"Een\", \"Twee\"]}\n```";
 	} else {
-		$answer = '**"' . $answer . '."**';
+		$answer = wp_json_encode( array( 'title' => '"' . $answer . '."' ), JSON_UNESCAPED_UNICODE );
 	}
 
 	return soli_fb_e2e_response(

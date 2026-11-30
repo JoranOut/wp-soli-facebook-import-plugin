@@ -22,7 +22,20 @@ class Title_Writer {
 
 	const MAX_INPUT = 4000;
 
-	const PROMPT = 'You write the title for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one title in the language of the post (usually Dutch). At most 70 characters. Say what happened or what is coming, with names and dates where they matter. No emoji, no hashtags, no quotation marks, no exclamation marks, no full stop at the end, no clickbait. Reply with the title only.';
+	/** maxLength is left out: Gemini ignores it, so clean() checks the length. */
+	const SCHEMA = array(
+		'type'                 => 'object',
+		'properties'           => array(
+			'title' => array(
+				'type'        => 'string',
+				'description' => 'The title, at most 70 characters.',
+			),
+		),
+		'required'             => array( 'title' ),
+		'additionalProperties' => false,
+	);
+
+	const PROMPT = 'You write the title for a news post on the website of Muziekvereniging Soli, a music association in Driehuis, the Netherlands. The post is a copy of a post from the association\'s Facebook Page, given below. Write one title in the language of the post (usually Dutch). At most 70 characters. Say what happened or what is coming, with names and dates where they matter. No emoji, no hashtags, no quotation marks, no exclamation marks, no full stop at the end, no clickbait. Reply with JSON: {"title": "..."}.';
 
 	/** Models that ran out of quota during this request; skipped for the rest of the run. */
 	private static array $exhausted = array();
@@ -82,8 +95,12 @@ class Title_Writer {
 					'parts' => array( array( 'text' => mb_substr( trim( $message ), 0, self::MAX_INPUT ) ) ),
 				),
 			),
-			// Room for the model's own thinking, which counts towards this limit.
-			'generationConfig'  => array( 'maxOutputTokens' => 1024 ),
+			'generationConfig'  => array(
+				'responseMimeType'   => 'application/json',
+				'responseJsonSchema' => self::SCHEMA,
+				// Room for the model's own thinking, which counts towards this limit.
+				'maxOutputTokens'    => 1024,
+			),
 		);
 
 		$response = wp_remote_post(
@@ -124,7 +141,8 @@ class Title_Writer {
 			}
 		}
 
-		$title = self::clean( $text );
+		$answer = json_decode( $text, true );
+		$title  = is_array( $answer ) && is_string( $answer['title'] ?? null ) ? self::clean( $answer['title'] ) : '';
 		if ( '' === $title ) {
 			$reason = (string) ( $decoded['promptFeedback']['blockReason'] ?? $decoded['candidates'][0]['finishReason'] ?? '' );
 			return new \WP_Error(
