@@ -8,7 +8,7 @@ if ( ! defined( 'ABSPATH' ) || class_exists( 'WPGitHubUpdater' ) || class_exists
 /**
  *
  *
- * @version 1.7
+ * @version 1.10
  * @author Joachim Kudish <info@jkudish.com>
  * @link http://jkudish.com
  * @package WP_GitHub_Updater
@@ -37,7 +37,7 @@ class WP_GitHub_Updater {
 	/**
 	 * GitHub Updater version
 	 */
-	const VERSION = 1.9;
+	const VERSION = '1.10';
 
 	/**
 	 * @var $config the config for the updater
@@ -90,7 +90,6 @@ class WP_GitHub_Updater {
 			'slug' => plugin_basename( __FILE__ ),
 			'proper_folder_name' => dirname( plugin_basename( __FILE__ ) ),
 			'sslverify' => true,
-			'access_token' => '',
 		);
 
 		$this->config = wp_parse_args( $config, $defaults );
@@ -117,8 +116,7 @@ class WP_GitHub_Updater {
 		add_action( 'in_plugin_update_message-' . $this->config['slug'], array( $this, 'update_message' ), 10, 2 );
 		add_filter( 'upgrader_post_install', array( $this, 'upgrader_post_install' ), 10, 3 );
 
-		// set timeout
-		add_filter( 'http_request_timeout', array( $this, 'http_request_timeout' ) );
+		add_filter( 'http_request_timeout', array( $this, 'http_request_timeout' ), 10, 2 );
 
 		// set sslverify for zip download
 		add_filter( 'http_request_args', array( $this, 'http_request_sslverify' ), 10, 2 );
@@ -164,17 +162,6 @@ class WP_GitHub_Updater {
 	 * @return void
 	 */
 	public function set_defaults() {
-		if ( !empty( $this->config['access_token'] ) ) {
-
-			// See Downloading a zipball (private repo) https://help.github.com/articles/downloading-files-from-the-command-line
-			extract( parse_url( $this->config['zip_url'] ) ); // $scheme, $host, $path
-
-			$zip_url = $scheme . '://api.github.com/repos' . $path;
-			$zip_url = add_query_arg( array( 'access_token' => $this->config['access_token'] ), $zip_url );
-
-			$this->config['zip_url'] = $zip_url;
-		}
-
 		// Local data only - nothing here may touch the network, see
 		// resolve_remote(). Reading the installed version is what lets that
 		// later lookup pick a channel, so it has to happen first.
@@ -242,13 +229,15 @@ class WP_GitHub_Updater {
 
 
 	/**
-	 * Callback fn for the http_request_timeout filter
+	 * Shorten the timeout of this updater's own GitHub API calls only
 	 *
 	 * @since 1.0
+	 * @param int    $timeout
+	 * @param string $url
 	 * @return int timeout value
 	 */
-	public function http_request_timeout() {
-		return 2;
+	public function http_request_timeout( $timeout, $url = '' ) {
+		return ( 0 === strpos( (string) $url, $this->config['api_url'] ) ) ? 2 : $timeout;
 	}
 
 	/**
@@ -291,6 +280,35 @@ class WP_GitHub_Updater {
 
 
 	/**
+	 * Whether a release tag is a plain or nightly version, e.g. `v2.0.3` or `v2.0.3-nightly.57`
+	 *
+	 * @since 1.10
+	 * @param string $tag
+	 * @return bool
+	 */
+	public function is_valid_tag( $tag ) {
+		return (bool) preg_match( '/^v?\d+\.\d+\.\d+(-nightly\.\d+)?$/', (string) $tag );
+	}
+
+
+	/**
+	 * Whether a download URL is a release asset of this repository on GitHub
+	 *
+	 * @since 1.10
+	 * @param string $url
+	 * @return bool
+	 */
+	public function is_trusted_package( $url ) {
+		$path = untrailingslashit( (string) wp_parse_url( $this->config['github_url'], PHP_URL_PATH ) );
+		$prefix = 'https://github.com' . $path . '/releases/download/';
+
+		return '' !== $path
+			&& 0 === strpos( (string) $url, $prefix )
+			&& false === strpos( (string) $url, '..' );
+	}
+
+
+	/**
 	 * Get the repository's releases from the GitHub API
 	 *
 	 * @since 1.7
@@ -314,9 +332,9 @@ class WP_GitHub_Updater {
 		$response = $this->remote_get( add_query_arg( 'per_page', 100, trailingslashit( $this->config['api_url'] ) . 'releases' ) );
 
 		// An API failure - a rate limit above all, since the unauthenticated
-		// limit is 60/hour and WP_GITHUB_FORCE_UPDATE re-checks on every admin
-		// page load - must not be reported as "no update available". Fall back
-		// to the last known good list instead.
+		// limit is 60/hour per IP and shared by every plugin on the host -
+		// must not be reported as "no update available". Fall back to the
+		// last known good list instead.
 		if ( is_wp_error( $response ) || 200 != wp_remote_retrieve_response_code( $response ) )
 			return empty( $cached ) ? false : $cached;
 
@@ -363,10 +381,10 @@ class WP_GitHub_Updater {
 			if ( ! empty( $release->draft ) )
 				continue;
 
-			$version = ltrim( isset( $release->tag_name ) ? $release->tag_name : '', 'vV' );
-
-			if ( '' === $version )
+			if ( ! isset( $release->tag_name ) || ! $this->is_valid_tag( $release->tag_name ) )
 				continue;
+
+			$version = ltrim( $release->tag_name, 'v' );
 
 			if ( $this->is_nightly_version( $version ) !== $want_nightly )
 				continue;
@@ -378,7 +396,8 @@ class WP_GitHub_Updater {
 
 			if ( ! empty( $release->assets ) ) {
 				foreach ( $release->assets as $asset ) {
-					if ( ! empty( $asset->name ) && '.zip' === strtolower( substr( $asset->name, -4 ) ) ) {
+					if ( ! empty( $asset->name ) && '.zip' === strtolower( substr( $asset->name, -4 ) )
+						&& isset( $asset->browser_download_url ) && $this->is_trusted_package( $asset->browser_download_url ) ) {
 						$package = $asset->browser_download_url;
 						break;
 					}
@@ -443,7 +462,7 @@ class WP_GitHub_Updater {
 		$channel = array();
 
 		foreach ( $releases as $release ) {
-			if ( ! empty( $release->draft ) || empty( $release->tag_name ) )
+			if ( ! empty( $release->draft ) || empty( $release->tag_name ) || ! $this->is_valid_tag( $release->tag_name ) )
 				continue;
 
 			if ( $this->is_nightly_version( $release->tag_name ) !== $want_nightly )
@@ -525,10 +544,19 @@ class WP_GitHub_Updater {
 		$text = esc_html( $text );
 		$text = preg_replace( '/\*\*(.+?)\*\*/', '<strong>$1</strong>', $text );
 		$text = preg_replace( '/`([^`]+)`/', '<code>$1</code>', $text );
-		// Markdown links first, then bare URLs that are not already inside a tag.
-		$text = preg_replace( '/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/', '<a href="$2">$1</a>', $text );
-		$text = preg_replace( '/(?<!["\'>])(https?:\/\/[^\s<]+)/', '<a href="$1">$1</a>', $text );
-		return $text;
+		// Markdown links and bare URLs in one pass, so a URL is never matched
+		// again inside an anchor this method just built.
+		return preg_replace_callback(
+			'/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/',
+			function ( $m ) {
+				$url = isset( $m[3] ) ? $m[3] : $m[2];
+				$label = isset( $m[3] ) ? $m[3] : $m[1];
+				$href = esc_url( wp_specialchars_decode( $url, ENT_QUOTES ), array( 'http', 'https' ) );
+
+				return '' === $href ? $label : '<a href="' . $href . '">' . $label . '</a>';
+			},
+			$text
+		);
 	}
 
 
@@ -695,9 +723,6 @@ class WP_GitHub_Updater {
 	 * @return mixed
 	 */
 	public function remote_get( $query ) {
-		if ( ! empty( $this->config['access_token'] ) )
-			$query = add_query_arg( array( 'access_token' => $this->config['access_token'] ), $query );
-
 		$raw_response = wp_remote_get( $query, array(
 			'sslverify' => $this->config['sslverify']
 		) );
@@ -800,7 +825,7 @@ class WP_GitHub_Updater {
 			$response = new \stdClass;
 			$response->new_version = $this->config['new_version'];
 			$response->slug = $this->config['proper_folder_name'];
-			$response->url = add_query_arg( array( 'access_token' => $this->config['access_token'] ), $this->config['github_url'] );
+			$response->url = $this->config['github_url'];
 			$response->package = $this->config['zip_url'];
 
 			// If response is false, don't alter the transient
@@ -868,11 +893,14 @@ class WP_GitHub_Updater {
 	 *
 	 * @since 1.0
 	 * @param boolean $true       always true
-	 * @param mixed   $hook_extra not used
+	 * @param mixed   $hook_extra what is being installed; anything but this plugin is left alone
 	 * @param array   $result     the result of the move
-	 * @return array $result the result of the move
+	 * @return mixed $result the result of the move, or $true for other packages
 	 */
 	public function upgrader_post_install( $true, $hook_extra, $result ) {
+
+		if ( empty( $hook_extra['plugin'] ) || $hook_extra['plugin'] !== $this->config['slug'] )
+			return $true;
 
 		global $wp_filesystem;
 
