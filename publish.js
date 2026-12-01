@@ -2,87 +2,70 @@ const fs = require('fs');
 const path = require('path');
 const { ZipArchive } = require('archiver');
 
-// Step 1: Delete any existing .zip files in the main directory
-const files = fs.readdirSync(__dirname);
-files.forEach(file => {
-    if (path.extname(file) === '.zip') {
+// What ships, relative to the repo root. Anything not listed stays out of the
+// zip. Repo-specific: adjust these lists when porting to another plugin.
+const REQUIRED = [
+    'wp-soli-facebook-import-plugin.php',
+    'updater.php',
+    'uninstall.php',
+    'README.md',
+    'LICENSE',
+    'inc',
+    'languages',
+];
+const OPTIONAL = [];
+
+// Never shipped, even inside a listed folder.
+const IGNORE = ['**/.DS_Store', '**/*.map', '**/node_modules/**'];
+
+fs.readdirSync(__dirname)
+    .filter(file => path.extname(file) === '.zip')
+    .forEach(file => {
         fs.unlinkSync(path.join(__dirname, file));
         console.log(`Deleted existing zip file: ${file}`);
-    }
-});
+    });
 
-// Step 2a: Read the README.md file
-// NOTE: the filename is case sensitive on Linux (CI runners), so use the
-// exact name of the file as it is tracked in git.
+// Case matters on Linux CI runners: README.md, not readme.md.
 const readmeContent = fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8');
-
-// Step 2b: Extract Plugin Name and Current Version using regex
 const pluginNameMatch = readmeContent.match(/~Plugin Name:\s*(.+?)~/);
-
 if (!pluginNameMatch) {
-    throw new Error('Could not find Plugin Name or Current Version in readme.md');
+    throw new Error('Could not find ~Plugin Name: ...~ in README.md');
+}
+const zipFileName = `${pluginNameMatch[1].trim()}.zip`;
+
+const missing = REQUIRED.filter(entry => !fs.existsSync(path.join(__dirname, entry)));
+if (missing.length) {
+    throw new Error(`Missing required package entries (did the build run?): ${missing.join(', ')}`);
 }
 
-const pluginName = pluginNameMatch[1].trim();
-
-const zipFileName = `${pluginName}.zip`;
-const outputFilePath = path.join(__dirname, zipFileName);
-
-const output = fs.createWriteStream(outputFilePath);
+const output = fs.createWriteStream(path.join(__dirname, zipFileName));
 const archive = new ZipArchive({ zlib: { level: 9 } });
 
-// Log result
 output.on('close', () => {
-    console.log('---------------------------------');
-    console.log('BUILD SUCCESSFUL');
-    console.log(`${archive.pointer()} total bytes`);
-    console.log(`${zipFileName} has been created`);
-    console.log('---------------------------------');
-    console.log('Archive has been finalized and the output file descriptor has closed.');
+    console.log(`${zipFileName}: ${archive.pointer()} bytes`);
 });
-
-archive.on('error', function(err) {
+archive.on('error', err => {
     throw err;
 });
-
-output.on('close', function() {
-    console.log(`${archive.pointer()} total bytes`);
+archive.on('warning', err => {
+    throw err;
 });
-
-archive.on('entry', function(entry) {
+archive.on('entry', entry => {
     console.log(`Archiving file: ${entry.name}`);
-});
-
-archive.on('progress', function(progress) {
-    console.log(`Progress: ${progress.entries.processed} files processed, ${progress.fs.processedBytes} bytes written`);
 });
 
 archive.pipe(output);
 
-// Zip ignore
-archive.glob('**/*', {
-    cwd: __dirname,
-    ignore: [
-        'node_modules/**',
-        '**/node_modules/**',
-        'package.json',
-        'package-lock.json',
-        '**/package.json',
-        '**/package-lock.json',
-        '**/src/**',
-        '**/webpack.config.js',
-        '.wp-env.json',
-        '.gitignore',
-        '*.zip',
-        'publish.js',
-        'bin/**',
-        '.github/**',
-        'e2e/**',
-        'playwright.config.js',
-        'playwright-report/**',
-        'test-results/**',
-        'artifacts/**',
-    ]
-});
+for (const entry of [...REQUIRED, ...OPTIONAL]) {
+    const full = path.join(__dirname, entry);
+    if (!fs.existsSync(full)) {
+        continue;
+    }
+    if (fs.statSync(full).isDirectory()) {
+        archive.glob('**/*', { cwd: full, ignore: IGNORE, nodir: true }, { prefix: entry });
+    } else {
+        archive.file(full, { name: entry });
+    }
+}
 
 archive.finalize();

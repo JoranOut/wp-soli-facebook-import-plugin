@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   e2e:
     # One leg per WordPress version we claim to support. `floor` is the oldest
@@ -23,10 +26,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
           cache: 'npm'
@@ -58,7 +63,11 @@ jobs:
                 })')
           fi
 
-          test -n "$VERSION"
+          # Goes into $GITHUB_ENV and a URL; refuse anything but a version.
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::refusing WordPress version '${VERSION}'"
+            exit 1
+          fi
 
           # Both legs name their version as an explicit zip URL. Do not "simplify"
           # the latest leg back to CORE="" and let wp-env pick the newest release:
@@ -74,25 +83,27 @@ jobs:
           # Together those two make an empty CORE silently test whatever the pin
           # happens to be, so the leg stops tracking latest the day the next
           # release ships while still reporting itself as `e2e (WP latest)`.
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
-          echo "WP_ENV_CORE=https://wordpress.org/wordpress-${VERSION}.zip" >> $GITHUB_ENV
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "WP_ENV_CORE=https://wordpress.org/wordpress-${VERSION}.zip" >> "$GITHUB_ENV"
           echo "Leg '${{ matrix.channel }}' targets WordPress ${VERSION}"
 
       # .wp-env.json loads the image carousel from a sibling checkout, the way
       # the repos sit next to each other locally. The runner has no sibling, so
       # check it out and build it; without build/ the block does not register.
       - name: Check out the image carousel plugin
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: JoranOut/wp-soli-image-carousel-plugin
           path: carousel
+          persist-credentials: false
 
       - name: Build the image carousel plugin next to this repo
         run: |
           set -euo pipefail
           mv carousel ../wp-soli-image-carousel-plugin
           cd ../wp-soli-image-carousel-plugin
-          npm ci
+          # No lifecycle scripts: the build needs none of them.
+          npm ci --ignore-scripts
           npm run build
           test -f build/blocks-manifest.php
 
@@ -103,6 +114,8 @@ jobs:
         run: npm run env:start
 
       - name: Verify wp-env installed the version this leg targets
+        env:
+          WANTED: ${{ steps.wp.outputs.version }}
         run: |
           set -euo pipefail
           # The release workflows stamp 'requires' and 'tested' from these same
@@ -111,7 +124,6 @@ jobs:
           # Note the run container is tests-cli, not tests.
           RAW=$(npx @wordpress/env run tests-cli wp core version 2>&1 | tr -d '\r')
           ACTUAL=$(printf '%s\n' "$RAW" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' | head -1 || true)
-          WANTED="${{ steps.wp.outputs.version }}"
 
           if [ -z "$ACTUAL" ]; then
             echo "::error::could not read the WordPress version from wp-env. Raw output:"
@@ -134,7 +146,7 @@ jobs:
 
       - name: Upload test artifacts
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report-${{ matrix.channel }}
           path: playwright-report/

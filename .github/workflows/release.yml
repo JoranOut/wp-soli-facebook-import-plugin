@@ -6,51 +6,66 @@ on:
     tags:
       - 'v*.*.*'
 
-permissions:
-  contents: write
+# Each job asks for what it needs. The build runs ~1,800 npm packages, so it
+# gets a read-only token that never reaches .git/config; only the small
+# publish job, which runs no third-party code, can write releases.
+permissions: {}
+
+env:
+  # Repo-specific: the main plugin file.
+  PLUGIN_FILE: wp-soli-facebook-import-plugin.php
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check release conditions
         id: check
         run: |
-          # Check if current commit has a semver tag
-          TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
-
-          # Check if commit is on main
-          ON_MAIN=$(git branch -r --contains HEAD | grep -q 'origin/main' && echo "true" || echo "false")
+          set -euo pipefail
+          # Only a stable semver tag on this exact commit counts.
+          TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
 
           if [ -z "$TAG" ]; then
             echo "No release tag found on this commit"
-            echo "should_release=false" >> $GITHUB_OUTPUT
-          elif [ "$ON_MAIN" != "true" ]; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          elif ! git merge-base --is-ancestor HEAD origin/main; then
             echo "Tagged commit is not on main branch yet"
-            echo "should_release=false" >> $GITHUB_OUTPUT
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
           else
             echo "Found release tag on main: $TAG"
-            echo "should_release=true" >> $GITHUB_OUTPUT
-            echo "tag=$TAG" >> $GITHUB_OUTPUT
-            echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+            {
+              echo "should_release=true"
+              echo "tag=$TAG"
+              echo "version=${TAG#v}"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Node.js
         if: steps.check.outputs.should_release == 'true'
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
           cache: 'npm'
 
       - name: Install dependencies
         if: steps.check.outputs.should_release == 'true'
-        run: npm ci
+        # No lifecycle scripts: the build needs none of them, and they are the
+        # easiest way for a compromised dependency to run code at install time.
+        run: npm ci --ignore-scripts
 
       - name: Stamp the supported WordPress range
         if: steps.check.outputs.should_release == 'true'
@@ -64,14 +79,22 @@ jobs:
           WP=$(curl -sf https://api.wordpress.org/core/version-check/1.7/ \
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).offers[0].current))')
           FLOOR=$(node -p "require('./package.json').wordpress.requiresAtLeast")
-          test -n "$WP" && test -n "$FLOOR"
 
-          sed -i -E "s|('tested'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${WP}\2|" wp-soli-facebook-import-plugin.php
-          sed -i -E "s|('requires'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${FLOOR}\2|" wp-soli-facebook-import-plugin.php
+          # Both values are written into PHP; anything but a version is refused.
+          for v in "$WP" "$FLOOR"; do
+            if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+              echo "::error::refusing WordPress version '${v}'"
+              exit 1
+            fi
+          done
+
+          # The updater config aligns its arrows, so match any whitespace.
+          sed -i -E "s|('tested'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${WP}\2|" "$PLUGIN_FILE"
+          sed -i -E "s|('requires'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${FLOOR}\2|" "$PLUGIN_FILE"
 
           for pair in "tested:${WP}" "requires:${FLOOR}"; do
             key="${pair%%:*}"; val="${pair#*:}"
-            if ! grep -qE -- "'${key}'[[:space:]]*=>[[:space:]]*'${val}'" wp-soli-facebook-import-plugin.php; then
+            if ! grep -qE -- "'${key}'[[:space:]]*=>[[:space:]]*'${val//./\\.}'" "$PLUGIN_FILE"; then
               echo "::error::failed to stamp '${key}' => '${val}'"
               exit 1
             fi
@@ -85,33 +108,77 @@ jobs:
 
       - name: Generate release notes
         if: steps.check.outputs.should_release == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
         run: |
-          # Get previous tag
+          set -euo pipefail
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
 
           if [ -z "$PREV_TAG" ]; then
-            # First release, get all commits
             COMMITS=$(git log --pretty=format:"- %s" --no-merges)
           else
-            # Get commits since previous tag
-            COMMITS=$(git log ${PREV_TAG}..HEAD --pretty=format:"- %s" --no-merges)
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s" --no-merges)
           fi
 
-          # Write to file for multiline output
-          echo "## Changes" > release_notes.md
-          echo "" >> release_notes.md
-          echo "$COMMITS" >> release_notes.md
-          echo "" >> release_notes.md
-          echo "---" >> release_notes.md
-          echo "" >> release_notes.md
-          echo "**Full Changelog:** https://github.com/${{ github.repository }}/compare/${PREV_TAG}...${{ steps.check.outputs.tag }}" >> release_notes.md
+          {
+            echo "## Changes"
+            echo ""
+            echo "$COMMITS"
+            echo ""
+            echo "---"
+            echo ""
+            echo "**Full Changelog:** https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
+          } > release_notes.md
+
+      - name: Upload package
+        if: steps.check.outputs.should_release == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package
+          path: |
+            *.zip
+            release_notes.md
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: needs.build.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.build.outputs.tag }}
+      VERSION: ${{ needs.build.outputs.version }}
+
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: dist
+
+      - name: Check the package
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          # The tag names the release; re-check it here rather than trust the
+          # job that ran the dependencies.
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad tag '$TAG'"; exit 1; }
+          [ "$VERSION" = "${TAG#v}" ] || { echo "::error::version '$VERSION' does not match tag '$TAG'"; exit 1; }
+          test -s release_notes.md
+          zips=( *.zip )
+          if [ "${#zips[@]}" -ne 1 ] || [ ! -f "${zips[0]}" ]; then
+            echo "::error::expected exactly one zip, found: ${zips[*]}"
+            exit 1
+          fi
 
       - name: Create GitHub Release
-        if: steps.check.outputs.should_release == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: dist
         run: |
-          gh release create "${{ steps.check.outputs.tag }}" \
-            --title "Release ${{ steps.check.outputs.version }}" \
+          gh release create "$TAG" \
+            --title "Release ${VERSION}" \
             --notes-file release_notes.md \
-            *.zip
+            ./*.zip

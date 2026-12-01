@@ -6,28 +6,32 @@ on:
     - cron: '0 2 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write
+# Each job asks for what it needs. The build runs ~1,800 npm packages, so it
+# gets a read-only token that never reaches .git/config; only the small
+# publish job, which runs no third-party code, can write releases.
+permissions: {}
+
+env:
+  # Repo-specific: the main plugin file and its version constant.
+  PLUGIN_FILE: wp-soli-facebook-import-plugin.php
+  VERSION_CONSTANT: SOLI_FACEBOOK_IMPORT__PLUGIN_VERSION
 
 jobs:
-  nightly:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.guard.outputs.skip }}
+      nightly_version: ${{ steps.version.outputs.nightly_version }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # rev-list --count needs the whole history, not the default shallow clone
           fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
+          persist-credentials: false
 
       - name: Get current version and build number
         id: version
@@ -43,14 +47,21 @@ jobs:
           # all builds would compare as "not newer" and never install.
           BUILD=$(git rev-list --count HEAD)
           NIGHTLY_VERSION="${CURRENT_VERSION}-nightly.${BUILD}"
-          echo "nightly_version=${NIGHTLY_VERSION}" >> $GITHUB_OUTPUT
-          echo "build=${BUILD}" >> $GITHUB_OUTPUT
-          echo "date=$(date -u +'%Y-%m-%d')" >> $GITHUB_OUTPUT
+          # Ends up in sed expressions, PHP and a tag name.
+          if ! [[ "$NIGHTLY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+$ ]]; then
+            echo "::error::refusing nightly version '${NIGHTLY_VERSION}'"
+            exit 1
+          fi
+          {
+            echo "nightly_version=${NIGHTLY_VERSION}"
+            echo "build=${BUILD}"
+            echo "date=$(date -u +'%Y-%m-%d')"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Skip when main has not moved
         id: guard
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.version.outputs.nightly_version }}
         run: |
           set -euo pipefail
@@ -59,10 +70,23 @@ jobs:
           # zip, so stop here instead.
           if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
             echo "$TAG already exists - no commits since the last nightly, nothing to publish."
-            echo "skip=true" >> $GITHUB_OUTPUT
+            echo "skip=true" >> "$GITHUB_OUTPUT"
           else
-            echo "skip=false" >> $GITHUB_OUTPUT
+            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Setup Node.js
+        if: steps.guard.outputs.skip != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.guard.outputs.skip != 'true'
+        # No lifecycle scripts: the build needs none of them, and they are the
+        # easiest way for a compromised dependency to run code at install time.
+        run: npm ci --ignore-scripts
 
       - name: Stamp nightly version
         if: steps.guard.outputs.skip != 'true'
@@ -70,22 +94,23 @@ jobs:
           V: ${{ steps.version.outputs.nightly_version }}
         run: |
           set -euo pipefail
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+$ ]] || { echo "::error::bad version '$V'"; exit 1; }
           # publish.js zips what is on disk, so the nightly version has to be
           # written into the version locations *before* the build. Without this
           # the zip reports the stable version, no site can tell a nightly from
           # a stable install, and the updater's channel split cannot engage.
           # Working tree only - nothing is committed back to the repo.
-          sed -i -E "s|^( \* Version: ).*$|\1${V}|" wp-soli-facebook-import-plugin.php
-          sed -i -E "s|(SOLI_FACEBOOK_IMPORT__PLUGIN_VERSION', \")[^\"]*(\")|\1${V}\2|" wp-soli-facebook-import-plugin.php
+          sed -i -E "s|^( \* Version: ).*$|\1${V}|" "$PLUGIN_FILE"
+          sed -i -E "s|(${VERSION_CONSTANT}', \")[^\"]*(\")|\1${V}\2|" "$PLUGIN_FILE"
           sed -i -E "s|(~Current Version:[[:space:]]*)[^~]*(~)|\1${V}\2|" README.md
           # package.json is excluded from the zip, but keep it consistent so a
-          # later change to publish.js's ignore list cannot reintroduce a drift.
+          # later change to publish.js's file list cannot reintroduce a drift.
           node -e 'const f="package.json",p=require("./"+f);p.version=process.argv[1];require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$V"
 
           # Fail loudly rather than shipping a mis-stamped zip.
           for check in \
-            "wp-soli-facebook-import-plugin.php: * Version: ${V}" \
-            "wp-soli-facebook-import-plugin.php:SOLI_FACEBOOK_IMPORT__PLUGIN_VERSION', \"${V}\"" \
+            "${PLUGIN_FILE}: * Version: ${V}" \
+            "${PLUGIN_FILE}:${VERSION_CONSTANT}', \"${V}\"" \
             "README.md:~Current Version: ${V}~"; do
             file="${check%%:*}"; needle="${check#*:}"
             if ! grep -qF -- "$needle" "$file"; then
@@ -108,14 +133,22 @@ jobs:
           WP=$(curl -sf https://api.wordpress.org/core/version-check/1.7/ \
             | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).offers[0].current))')
           FLOOR=$(node -p "require('./package.json').wordpress.requiresAtLeast")
-          test -n "$WP" && test -n "$FLOOR"
 
-          sed -i -E "s|('tested'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${WP}\2|" wp-soli-facebook-import-plugin.php
-          sed -i -E "s|('requires'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${FLOOR}\2|" wp-soli-facebook-import-plugin.php
+          # Both values are written into PHP; anything but a version is refused.
+          for v in "$WP" "$FLOOR"; do
+            if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+              echo "::error::refusing WordPress version '${v}'"
+              exit 1
+            fi
+          done
+
+          # The updater config aligns its arrows, so match any whitespace.
+          sed -i -E "s|('tested'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${WP}\2|" "$PLUGIN_FILE"
+          sed -i -E "s|('requires'[[:space:]]*=>[[:space:]]*')[^']*(')|\1${FLOOR}\2|" "$PLUGIN_FILE"
 
           for pair in "tested:${WP}" "requires:${FLOOR}"; do
             key="${pair%%:*}"; val="${pair#*:}"
-            if ! grep -qE -- "'${key}'[[:space:]]*=>[[:space:]]*'${val}'" wp-soli-facebook-import-plugin.php; then
+            if ! grep -qE -- "'${key}'[[:space:]]*=>[[:space:]]*'${val//./\\.}'" "$PLUGIN_FILE"; then
               echo "::error::failed to stamp '${key}' => '${val}'"
               exit 1
             fi
@@ -127,41 +160,24 @@ jobs:
         # A classic plugin with no build step: publish.js zips the PHP as it is.
         run: node ./publish.js
 
-      - name: Prune old nightly releases
-        if: steps.guard.outputs.skip != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KEEP: 14
-        run: |
-          # Keep the newest $KEEP nightlies so a site can roll back to a recent
-          # build and the updater can show them in its changelog. Sort by the
-          # commit-count suffix, not by creation date: a re-run of an old build
-          # must not survive a newer one. The new nightly is not created yet,
-          # so keep KEEP-1 to leave room for it. The first retained
-          # nightly after this change was verified by hand on 2026-09-20.
-          gh release list --limit 200 --json tagName \
-            --jq '.[] | select(.tagName | contains("nightly")) | .tagName' \
-            | awk -F'nightly.' '{ print $2 "\t" $0 }' | sort -rn | cut -f2 \
-            | tail -n +"$KEEP" | while read -r tag; do
-              echo "Deleting nightly: $tag"
-              gh release delete "$tag" --yes --cleanup-tag || true
-            done
-
       - name: Generate nightly notes
         if: steps.guard.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NIGHTLY_VERSION: ${{ steps.version.outputs.nightly_version }}
+          BUILD: ${{ steps.version.outputs.build }}
+          BUILD_DATE: ${{ steps.version.outputs.date }}
         run: |
+          set -euo pipefail
           # List the commits since the previous surviving nightly, so every
           # nightly page says what changed. Keep the body to the commits: the
           # updater renders these notes in the plugin details modal, one
           # release after another, where repeated metadata buries them. The
-          # build details go below a horizontal rule, which the updater cuts. The version stamp is uncommitted,
-          # so HEAD is the built commit.
+          # build details go below a horizontal rule, which the updater cuts.
+          # The version stamp is uncommitted, so HEAD is the built commit.
           PREV_TAG=$(git tag -l 'v*-nightly.*' --sort=-v:refname | head -1)
           if [ -n "$PREV_TAG" ] && git merge-base --is-ancestor "$PREV_TAG" HEAD 2>/dev/null; then
             COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s" --no-merges)
-            COMPARE="**Full Changelog:** https://github.com/${{ github.repository }}/compare/${PREV_TAG}...v${{ steps.version.outputs.nightly_version }}"
+            COMPARE="**Full Changelog:** https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...v${NIGHTLY_VERSION}"
           else
             COMMITS=$(git log -20 --pretty=format:"- %s" --no-merges)
             COMPARE=""
@@ -171,18 +187,81 @@ jobs:
             echo
             echo "---"
             echo
-            echo "Pre-release build ${{ steps.version.outputs.nightly_version }}, ${{ steps.version.outputs.build }} commits on main, built from ${{ github.sha }} on ${{ steps.version.outputs.date }}."
-            [ -n "$COMPARE" ] && echo && echo "$COMPARE"
+            echo "Pre-release build ${NIGHTLY_VERSION}, ${BUILD} commits on main, built from ${GITHUB_SHA} on ${BUILD_DATE}."
+            if [ -n "$COMPARE" ]; then echo; echo "$COMPARE"; fi
           } > nightly_notes.md
           cat nightly_notes.md
 
-      - name: Create nightly release
+      - name: Upload package
         if: steps.guard.outputs.skip != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-package
+          path: |
+            *.zip
+            nightly_notes.md
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: needs.build.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      V: ${{ needs.build.outputs.nightly_version }}
+
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-package
+          path: dist
+
+      - name: Check the package
+        working-directory: dist
         run: |
-          gh release create "v${{ steps.version.outputs.nightly_version }}" \
-            --title "Nightly Build ${{ steps.version.outputs.nightly_version }}" \
+          set -euo pipefail
+          # The version names the tag; re-check it here rather than trust the
+          # job that ran the dependencies.
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+$ ]] || { echo "::error::bad version '$V'"; exit 1; }
+          test -s nightly_notes.md
+          zips=( *.zip )
+          if [ "${#zips[@]}" -ne 1 ] || [ ! -f "${zips[0]}" ]; then
+            echo "::error::expected exactly one zip, found: ${zips[*]}"
+            exit 1
+          fi
+
+      - name: Prune old nightly releases
+        env:
+          KEEP: 14
+        run: |
+          set -euo pipefail
+          # Keep the newest $KEEP nightlies so a site can roll back to a recent
+          # build and the updater can show them in its changelog. Sort by the
+          # commit-count suffix, not by creation date: a re-run of an old build
+          # must not survive a newer one. The new nightly is not created yet,
+          # so keep KEEP-1 to leave room for it.
+          gh release list --limit 200 --json tagName \
+            --jq '.[] | select(.tagName | contains("nightly")) | .tagName' \
+            | awk -F'nightly.' '{ print $2 "\t" $0 }' | sort -rn | cut -f2 \
+            | tail -n +"$KEEP" | while read -r tag; do
+              echo "Deleting nightly: $tag"
+              gh release delete "$tag" --yes --cleanup-tag || true
+            done
+
+      - name: Create nightly release
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          # Without --target, a new tag lands on whatever main is now, which
+          # may be newer than the commit that was built.
+          gh release create "v${V}" \
+            --target "$GITHUB_SHA" \
+            --title "Nightly Build ${V}" \
             --notes-file nightly_notes.md \
             --prerelease \
-            *.zip
+            ./*.zip
