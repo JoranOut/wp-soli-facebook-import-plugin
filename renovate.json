@@ -1,10 +1,19 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
   ],
   "automerge": true,
   "minimumReleaseAge": "3 days",
   "prHourlyLimit": 0,
-  "prConcurrentLimit": 0
+  "prConcurrentLimit": 0,
+  "packageRules": [
+    {
+      "description": "Majors wait for a human. The branch prefix lets auto-merge.yml skip them from the moment the PR opens.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "additionalBranchPrefix": "major-"
+    }
+  ]
 }

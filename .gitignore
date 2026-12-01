@@ -324,3 +324,6 @@ artifacts/
 
 # The WordPress-core rule above also matches this plugin's main file.
 !/wp-soli-facebook-import-plugin.php
+
+# Built packages
+/*.zip
