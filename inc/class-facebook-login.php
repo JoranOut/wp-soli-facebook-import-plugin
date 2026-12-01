@@ -112,6 +112,9 @@ class Facebook_Login {
 	 * @throws Graph_Exception
 	 */
 	public static function connect( string $code ): void {
+		if ( Settings::from_constant( 'access_token' ) ) {
+			throw new Graph_Exception( __( 'The access token is set in wp-config.php, so a login cannot replace it. Remove the constant first.', 'soli-facebook-import' ) );
+		}
 		$settings = Settings::all();
 		$app      = Graph_Client::for_app( $settings['app_id'], $settings['app_secret'], Settings::api_version() );
 		$user     = $app->extend_user_token( $app->exchange_code( $code, self::redirect_uri() ) );

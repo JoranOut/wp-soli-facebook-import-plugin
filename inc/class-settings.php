@@ -1,8 +1,8 @@
 <?php
 /**
  * The plugin's settings, stored in one option. The access token, the app
- * secret and the Gemini API key are stored as entered and never sent back to
- * the browser in full.
+ * secret and the Gemini API key are never sent back to the browser in full,
+ * and a wp-config.php constant keeps each of them out of the database.
  */
 
 namespace Soli\FacebookImport;
@@ -34,9 +34,30 @@ class Settings {
 
 	const POST_STATUSES = array( 'draft', 'publish' );
 
+	/** Secrets that a wp-config.php constant of this name overrides. */
+	const CONSTANTS = array(
+		'access_token'   => 'SOLI_FB_IMPORT_ACCESS_TOKEN',
+		'app_secret'     => 'SOLI_FB_IMPORT_APP_SECRET',
+		'gemini_api_key' => 'SOLI_FB_IMPORT_GEMINI_API_KEY',
+	);
+
 	public static function all(): array {
-		$stored = get_option( self::OPTION, array() );
-		return array_merge( self::DEFAULTS, is_array( $stored ) ? $stored : array() );
+		$stored   = get_option( self::OPTION, array() );
+		$settings = array_merge( self::DEFAULTS, is_array( $stored ) ? $stored : array() );
+		foreach ( array_keys( self::CONSTANTS ) as $key ) {
+			if ( self::from_constant( $key ) ) {
+				$settings[ $key ] = (string) constant( self::CONSTANTS[ $key ] );
+			}
+		}
+		return $settings;
+	}
+
+	public static function from_constant( string $key ): bool {
+		return isset( self::CONSTANTS[ $key ] ) && defined( self::CONSTANTS[ $key ] ) && '' !== (string) constant( self::CONSTANTS[ $key ] );
+	}
+
+	public static function constant_name( string $key ): string {
+		return self::CONSTANTS[ $key ] ?? '';
 	}
 
 	public static function get( string $key ) {
@@ -77,6 +98,11 @@ class Settings {
 	public static function sanitize( array $input ): array {
 		$current = self::all();
 		$errors  = array();
+		foreach ( array_keys( self::CONSTANTS ) as $key ) {
+			if ( self::from_constant( $key ) ) {
+				unset( $input[ $key ], $input[ 'access_token' === $key ? 'clear_token' : 'clear_' . $key ] );
+			}
+		}
 		$clean   = $current;
 
 		$page_id = trim( (string) ( $input['page_id'] ?? '' ) );
@@ -162,7 +188,15 @@ class Settings {
 		return array( $clean, $errors );
 	}
 
+	/**
+	 * A secret set in wp-config.php is never copied into the option.
+	 */
 	public static function save( array $settings ): void {
+		foreach ( array_keys( self::CONSTANTS ) as $key ) {
+			if ( self::from_constant( $key ) ) {
+				$settings[ $key ] = '';
+			}
+		}
 		update_option( self::OPTION, $settings, false );
 	}
 

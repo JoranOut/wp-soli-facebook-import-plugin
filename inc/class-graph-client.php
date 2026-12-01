@@ -54,15 +54,13 @@ class Graph_Client {
 	 */
 	public function exchange_code( string $code, string $redirect_uri ): string {
 		$this->secrets[] = $code;
-		$body            = $this->get(
-			$this->url(
-				'oauth/access_token',
-				array(
-					'client_id'     => $this->app_id,
-					'client_secret' => $this->app_secret,
-					'redirect_uri'  => $redirect_uri,
-					'code'          => $code,
-				)
+		$body            = $this->post(
+			'oauth/access_token',
+			array(
+				'client_id'     => $this->app_id,
+				'client_secret' => $this->app_secret,
+				'redirect_uri'  => $redirect_uri,
+				'code'          => $code,
 			)
 		);
 		return $this->remember( (string) ( $body['access_token'] ?? '' ) );
@@ -76,15 +74,13 @@ class Graph_Client {
 	 */
 	public function extend_user_token( string $token ): string {
 		$this->secrets[] = $token;
-		$body            = $this->get(
-			$this->url(
-				'oauth/access_token',
-				array(
-					'grant_type'        => 'fb_exchange_token',
-					'client_id'         => $this->app_id,
-					'client_secret'     => $this->app_secret,
-					'fb_exchange_token' => $token,
-				)
+		$body            = $this->post(
+			'oauth/access_token',
+			array(
+				'grant_type'        => 'fb_exchange_token',
+				'client_id'         => $this->app_id,
+				'client_secret'     => $this->app_secret,
+				'fb_exchange_token' => $token,
 			)
 		);
 		return $this->remember( (string) ( $body['access_token'] ?? '' ) );
@@ -98,13 +94,8 @@ class Graph_Client {
 		$this->secrets[] = $token;
 		try {
 			$body = $this->get(
-				$this->url(
-					'debug_token',
-					array(
-						'input_token'  => $token,
-						'access_token' => $this->app_id . '|' . $this->app_secret,
-					)
-				)
+				$this->url( 'debug_token', array( 'input_token' => $token ) ),
+				$this->app_id . '|' . $this->app_secret
 			);
 		} catch ( Graph_Exception $e ) {
 			return 0;
@@ -172,8 +163,7 @@ class Graph_Client {
 				}
 			}
 
-			$next = (string) ( $body['paging']['next'] ?? '' );
-			$url  = $this->is_graph_url( $next ) ? $next : '';
+			$url = $this->next_url( $body );
 		}
 
 		return false;
@@ -234,8 +224,7 @@ class Graph_Client {
 				$posts[] = $post;
 			}
 
-			$next = (string) ( $body['paging']['next'] ?? '' );
-			$url  = ( ! $reached && $this->is_graph_url( $next ) ) ? $next : '';
+			$url = $reached ? '' : $this->next_url( $body );
 		}
 
 		return $posts;
@@ -288,10 +277,20 @@ class Graph_Client {
 	}
 
 	private function url( string $path, array $args ): string {
-		if ( ! isset( $args['access_token'] ) && '' !== $this->token ) {
-			$args['access_token'] = $this->token;
+		$query = http_build_query( $args, '', '&', PHP_QUERY_RFC3986 );
+		return 'https://' . self::HOST . '/' . rawurlencode( $this->version ) . '/' . $path . ( '' !== $query ? '?' . $query : '' );
+	}
+
+	/**
+	 * Facebook puts the access token into `paging.next`; it is sent as a header instead.
+	 */
+	private function next_url( array $body ): string {
+		$next = (string) ( $body['paging']['next'] ?? '' );
+		if ( ! $this->is_graph_url( $next ) ) {
+			return '';
 		}
-		return 'https://' . self::HOST . '/' . rawurlencode( $this->version ) . '/' . $path . '?' . http_build_query( $args, '', '&', PHP_QUERY_RFC3986 );
+		// Not remove_query_arg(): it decodes and re-encodes the rest of the query, cursors included.
+		return rtrim( preg_replace( '/(?<=[?&])access_token=[^&#]*(&|(?=#)|$)/', '', $next ), '?&' );
 	}
 
 	private function is_graph_url( string $url ): bool {
@@ -299,16 +298,41 @@ class Graph_Client {
 	}
 
 	/**
+	 * The token travels in the Authorization header, never in the URL, so
+	 * anything that logs outgoing URLs does not capture it.
+	 *
 	 * @throws Graph_Exception
 	 */
-	private function get( string $url ): array {
-		$response = wp_remote_get(
-			$url,
-			array(
-				'timeout'    => 30,
-				'user-agent' => 'Soli Facebook Import/' . SOLI_FACEBOOK_IMPORT__PLUGIN_VERSION . '; ' . home_url(),
-			)
+	private function get( string $url, ?string $token = null ): array {
+		return $this->request( 'GET', $url, $token ?? $this->token );
+	}
+
+	/**
+	 * Form-encoded POST, for calls that carry the app secret.
+	 *
+	 * @throws Graph_Exception
+	 */
+	private function post( string $path, array $fields ): array {
+		return $this->request( 'POST', $this->url( $path, array() ), '', $fields );
+	}
+
+	/**
+	 * @throws Graph_Exception
+	 */
+	private function request( string $method, string $url, string $token, ?array $fields = null ): array {
+		$args = array(
+			'method'     => $method,
+			'timeout'    => 30,
+			'user-agent' => 'Soli Facebook Import/' . SOLI_FACEBOOK_IMPORT__PLUGIN_VERSION . '; ' . home_url(),
+			'headers'    => array(),
 		);
+		if ( '' !== $token ) {
+			$args['headers']['Authorization'] = 'Bearer ' . $token;
+		}
+		if ( null !== $fields ) {
+			$args['body'] = $fields;
+		}
+		$response = wp_remote_request( $url, $args );
 
 		if ( is_wp_error( $response ) ) {
 			throw new Graph_Exception(

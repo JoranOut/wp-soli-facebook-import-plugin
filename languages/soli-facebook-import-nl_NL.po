@@ -599,3 +599,37 @@ msgstr "geen bruikbare titel (%s)"
 #: inc/class-title-writer.php:135
 msgid "no usable title"
 msgstr "geen bruikbare titel"
+
+#. translators: %s: name of the PHP constant
+#: inc/class-admin-page.php
+#, php-format
+msgid "Set in wp-config.php with %s. Change it there."
+msgstr "Ingesteld in wp-config.php met %s. Wijzig het daar."
+
+#: inc/class-facebook-login.php
+msgid "The access token is set in wp-config.php, so a login cannot replace it. Remove the constant first."
+msgstr "Het toegangstoken staat in wp-config.php, dus een login kan het niet vervangen. Verwijder eerst de constante."
+
+#: inc/class-media-importer.php
+msgid "the address is not an https address on a Facebook host."
+msgstr "het adres is geen https-adres op een Facebook-host."
+
+#: inc/class-media-importer.php
+msgid "no temporary file could be created."
+msgstr "er kon geen tijdelijk bestand worden gemaakt."
+
+#. translators: %d: HTTP status code
+#: inc/class-media-importer.php
+#, php-format
+msgid "HTTP %d."
+msgstr "HTTP %d."
+
+#. translators: %s: maximum file size, such as 25 MB
+#: inc/class-media-importer.php
+#, php-format
+msgid "the file is larger than %s."
+msgstr "het bestand is groter dan %s."
+
+#: inc/class-media-importer.php
+msgid "too many redirects."
+msgstr "te veel doorverwijzingen."
