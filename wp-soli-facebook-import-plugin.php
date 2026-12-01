@@ -62,10 +62,6 @@ register_deactivation_hook( __FILE__, array( Cron::class, 'unschedule' ) );
 add_action( 'init', function () {
 	require_once __DIR__ . '/updater.php';
 
-	if ( ! defined( 'WP_GITHUB_FORCE_UPDATE' ) ) {
-		define( 'WP_GITHUB_FORCE_UPDATE', true );
-	}
-
 	if ( ! is_admin() ) {
 		return;
 	}
