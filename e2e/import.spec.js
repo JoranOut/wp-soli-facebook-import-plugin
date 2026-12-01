@@ -19,6 +19,13 @@ function carouselIds( content ) {
 	return match ? JSON.parse( match[ 1 ] ).images.map( ( image ) => image.id ) : null;
 }
 
+/**
+ * The Authorization header of the first logged Graph call whose URL contains $fragment.
+ */
+function bearer( calls, fragment ) {
+	return calls.find( ( call ) => decodeURIComponent( call.url ).includes( fragment ) )?.auth;
+}
+
 test.describe( 'Importing Facebook posts', () => {
 	let nonce;
 
@@ -37,7 +44,7 @@ test.describe( 'Importing Facebook posts', () => {
 		await expect( result ).toHaveClass( /notice-success/ );
 		await expect( result ).toContainText( '1 new post(s)' );
 
-		const { posts, requests } = await importState( page, nonce );
+		const { posts, requests, calls } = await importState( page, nonce );
 		expect( posts ).toHaveLength( 1 );
 		const [ post ] = posts;
 		expect( post.status ).toBe( 'draft' );
@@ -56,8 +63,10 @@ test.describe( 'Importing Facebook posts', () => {
 		// The documented fields, through the Page token from /me/accounts.
 		const postsRequest = decodeURIComponent( requests.find( ( url ) => url.includes( '/1001/posts' ) ) );
 		expect( postsRequest ).toContain( 'fields=message,created_time,permalink_url,attachments{type,media,subattachments,description,target}' );
-		expect( postsRequest ).toContain( 'access_token=page-token-1001' );
+		expect( postsRequest ).not.toContain( 'access_token' );
+		expect( bearer( calls, '/1001/posts' ) ).toBe( 'Bearer page-token-1001' );
 		expect( requests[ 0 ] ).toContain( '/me/accounts' );
+		expect( bearer( calls, '/me/accounts' ) ).toBe( 'Bearer good-token' );
 	} );
 
 	test( 'a user token with Page access through a Business portfolio gets the Page token from the Page node', async ( { page } ) => {
@@ -65,10 +74,10 @@ test.describe( 'Importing Facebook posts', () => {
 		await expect( result ).toHaveClass( /notice-success/ );
 		await expect( result ).toContainText( '1 new post(s)' );
 
-		const { requests } = await importState( page, nonce );
+		const { requests, calls } = await importState( page, nonce );
 		expect( requests[ 0 ] ).toContain( '/me/accounts' );
 		expect( decodeURIComponent( requests[ 1 ] ) ).toContain( '/1001?fields=access_token' );
-		expect( decodeURIComponent( requests.find( ( url ) => url.includes( '/1001/posts' ) ) ) ).toContain( 'access_token=page-token-1001' );
+		expect( bearer( calls, '/1001/posts' ) ).toBe( 'Bearer page-token-1001' );
 	} );
 
 	test( 'a Page token pasted directly (Graph API Explorer route) also imports', async ( { page } ) => {
@@ -76,10 +85,10 @@ test.describe( 'Importing Facebook posts', () => {
 		await expect( result ).toHaveClass( /notice-success/ );
 		await expect( result ).toContainText( '1 new post(s)' );
 
-		const { posts, requests, status } = await importState( page, nonce );
+		const { posts, requests, calls, status } = await importState( page, nonce );
 		expect( posts ).toHaveLength( 1 );
 		expect( requests[ 0 ] ).toContain( '/me/accounts' );
-		expect( decodeURIComponent( requests.find( ( url ) => url.includes( '/1001/posts' ) ) ) ).toContain( 'access_token=page-token-1001' );
+		expect( bearer( calls, '/1001/posts' ) ).toBe( 'Bearer page-token-1001' );
 		expect( status.last_error ).toBeFalsy();
 	} );
 
@@ -143,6 +152,8 @@ test.describe( 'Importing Facebook posts', () => {
 		expect( pageRequests ).toHaveLength( 3 );
 		expect( pageRequests[ 1 ] ).toContain( 'after=cursor1' );
 		expect( pageRequests[ 2 ] ).toContain( 'after=cursor2' );
+		// paging.next carries the token; the plugin moves it into the header.
+		expect( pageRequests.some( ( url ) => url.includes( 'access_token' ) ) ).toBe( false );
 	} );
 
 	test( 'skips posts older than the "import posts newer than" date', async ( { page } ) => {

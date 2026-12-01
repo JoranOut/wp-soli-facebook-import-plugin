@@ -89,8 +89,14 @@ class Title_Writer {
 			$title = Post_Builder::title( $message, $created );
 		}
 
+		// The import runs as a user with unfiltered_html, so markup from the post or a filter would reach the title unescaped.
+		$title = trim( wp_strip_all_tags( (string) apply_filters( 'soli_fb_import_title', $title, $message, $created, $source ) ) );
+		if ( '' === $title ) {
+			$title = Post_Builder::title( '', $created );
+		}
+
 		return array(
-			'title'  => (string) apply_filters( 'soli_fb_import_title', $title, $message, $created, $source ),
+			'title'  => $title,
 			'source' => $source,
 		);
 	}

@@ -61,6 +61,24 @@ class Admin_Page {
 		self::finish( 'ran', array( 'result' => Importer::run() ) );
 	}
 
+	/**
+	 * Replaces a secret's field when wp-config.php sets it.
+	 */
+	private static function render_constant( string $key, string $id ): void {
+		printf(
+			'<p class="description" id="%1$s">%2$s</p>',
+			esc_attr( $id ),
+			wp_kses(
+				sprintf(
+					/* translators: %s: name of the PHP constant */
+					__( 'Set in wp-config.php with %s. Change it there.', 'soli-facebook-import' ),
+					'<code>' . esc_html( Settings::constant_name( $key ) ) . '</code>'
+				),
+				array( 'code' => array() )
+			)
+		);
+	}
+
 	public function render(): void {
 		if ( ! Access::can() ) {
 			wp_die( esc_html__( 'You are not allowed to manage the Facebook import.', 'soli-facebook-import' ), 403 );
@@ -94,16 +112,20 @@ class Admin_Page {
 					<tr>
 						<th scope="row"><label for="soli-fb-token"><?php esc_html_e( 'Access token', 'soli-facebook-import' ); ?></label></th>
 						<td>
-							<input type="password" class="regular-text" id="soli-fb-token" name="access_token" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( Settings::masked() ); ?>" />
-							<p class="description" id="soli-fb-token-state">
-								<?php
-								echo '' !== $settings['access_token']
-									? esc_html( sprintf( /* translators: %s: last characters of the token */ __( 'A token ending in %s is saved. Leave the field empty to keep it.', 'soli-facebook-import' ), substr( $settings['access_token'], -4 ) ) )
-									: esc_html__( 'No token saved. Use "Connect with Facebook" above, or paste a System User token or a Page token (see the README).', 'soli-facebook-import' );
-								?>
-							</p>
-							<?php if ( '' !== $settings['access_token'] ) : ?>
-								<label><input type="checkbox" name="clear_token" value="1" /> <?php esc_html_e( 'Remove the saved token', 'soli-facebook-import' ); ?></label>
+							<?php if ( Settings::from_constant( 'access_token' ) ) : ?>
+								<?php self::render_constant( 'access_token', 'soli-fb-token-state' ); ?>
+							<?php else : ?>
+								<input type="password" class="regular-text" id="soli-fb-token" name="access_token" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( Settings::masked() ); ?>" />
+								<p class="description" id="soli-fb-token-state">
+									<?php
+									echo '' !== $settings['access_token']
+										? esc_html( sprintf( /* translators: %s: last characters of the token */ __( 'A token ending in %s is saved. Leave the field empty to keep it.', 'soli-facebook-import' ), substr( $settings['access_token'], -4 ) ) )
+										: esc_html__( 'No token saved. Use "Connect with Facebook" above, or paste a System User token or a Page token (see the README).', 'soli-facebook-import' );
+									?>
+								</p>
+								<?php if ( '' !== $settings['access_token'] ) : ?>
+									<label><input type="checkbox" name="clear_token" value="1" /> <?php esc_html_e( 'Remove the saved token', 'soli-facebook-import' ); ?></label>
+								<?php endif; ?>
 							<?php endif; ?>
 						</td>
 					</tr>
@@ -117,16 +139,20 @@ class Admin_Page {
 					<tr>
 						<th scope="row"><label for="soli-fb-app-secret"><?php esc_html_e( 'App secret', 'soli-facebook-import' ); ?></label></th>
 						<td>
-							<input type="password" class="regular-text" id="soli-fb-app-secret" name="app_secret" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( Settings::masked( 'app_secret' ) ); ?>" />
-							<p class="description" id="soli-fb-app-secret-state">
-								<?php
-								echo '' !== $settings['app_secret']
-									? esc_html( sprintf( /* translators: %s: last characters of the app secret */ __( 'An app secret ending in %s is saved. Leave the field empty to keep it.', 'soli-facebook-import' ), substr( $settings['app_secret'], -4 ) ) )
-									: esc_html__( 'No app secret saved.', 'soli-facebook-import' );
-								?>
-							</p>
-							<?php if ( '' !== $settings['app_secret'] ) : ?>
-								<label><input type="checkbox" name="clear_app_secret" value="1" /> <?php esc_html_e( 'Remove the saved app secret', 'soli-facebook-import' ); ?></label>
+							<?php if ( Settings::from_constant( 'app_secret' ) ) : ?>
+								<?php self::render_constant( 'app_secret', 'soli-fb-app-secret-state' ); ?>
+							<?php else : ?>
+								<input type="password" class="regular-text" id="soli-fb-app-secret" name="app_secret" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( Settings::masked( 'app_secret' ) ); ?>" />
+								<p class="description" id="soli-fb-app-secret-state">
+									<?php
+									echo '' !== $settings['app_secret']
+										? esc_html( sprintf( /* translators: %s: last characters of the app secret */ __( 'An app secret ending in %s is saved. Leave the field empty to keep it.', 'soli-facebook-import' ), substr( $settings['app_secret'], -4 ) ) )
+										: esc_html__( 'No app secret saved.', 'soli-facebook-import' );
+									?>
+								</p>
+								<?php if ( '' !== $settings['app_secret'] ) : ?>
+									<label><input type="checkbox" name="clear_app_secret" value="1" /> <?php esc_html_e( 'Remove the saved app secret', 'soli-facebook-import' ); ?></label>
+								<?php endif; ?>
 							<?php endif; ?>
 						</td>
 					</tr>
@@ -174,17 +200,21 @@ class Admin_Page {
 					<tr>
 						<th scope="row"><label for="soli-fb-gemini-key"><?php esc_html_e( 'Gemini API key', 'soli-facebook-import' ); ?></label></th>
 						<td>
-							<input type="password" class="regular-text" id="soli-fb-gemini-key" name="gemini_api_key" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( Settings::masked( 'gemini_api_key' ) ); ?>" />
-							<p class="description" id="soli-fb-gemini-key-state">
-								<?php
-								echo '' !== $settings['gemini_api_key']
-									? esc_html( sprintf( /* translators: %s: last characters of the API key */ __( 'A key ending in %s is saved. Leave the field empty to keep it.', 'soli-facebook-import' ), substr( $settings['gemini_api_key'], -4 ) ) )
-									: esc_html__( 'Optional. Without a key, the title is taken from the first line of the Facebook post.', 'soli-facebook-import' );
-								?>
-							</p>
-							<p class="description"><?php esc_html_e( 'With a key from Google AI Studio (aistudio.google.com), Gemini Flash writes the titles, or Gemini Flash-Lite when Flash is over its limit. When both fail, the first line is used and the import carries on. The text of each imported post is sent to Google.', 'soli-facebook-import' ); ?></p>
-							<?php if ( '' !== $settings['gemini_api_key'] ) : ?>
-								<label><input type="checkbox" name="clear_gemini_api_key" value="1" /> <?php esc_html_e( 'Remove the saved key', 'soli-facebook-import' ); ?></label>
+							<?php if ( Settings::from_constant( 'gemini_api_key' ) ) : ?>
+								<?php self::render_constant( 'gemini_api_key', 'soli-fb-gemini-key-state' ); ?>
+							<?php else : ?>
+								<input type="password" class="regular-text" id="soli-fb-gemini-key" name="gemini_api_key" value="" autocomplete="new-password" placeholder="<?php echo esc_attr( Settings::masked( 'gemini_api_key' ) ); ?>" />
+								<p class="description" id="soli-fb-gemini-key-state">
+									<?php
+									echo '' !== $settings['gemini_api_key']
+										? esc_html( sprintf( /* translators: %s: last characters of the API key */ __( 'A key ending in %s is saved. Leave the field empty to keep it.', 'soli-facebook-import' ), substr( $settings['gemini_api_key'], -4 ) ) )
+										: esc_html__( 'Optional. Without a key, the title is taken from the first line of the Facebook post.', 'soli-facebook-import' );
+									?>
+								</p>
+								<p class="description"><?php esc_html_e( 'With a key from Google AI Studio (aistudio.google.com), Gemini Flash writes the titles, or Gemini Flash-Lite when Flash is over its limit. When both fail, the first line is used and the import carries on. The text of each imported post is sent to Google.', 'soli-facebook-import' ); ?></p>
+								<?php if ( '' !== $settings['gemini_api_key'] ) : ?>
+									<label><input type="checkbox" name="clear_gemini_api_key" value="1" /> <?php esc_html_e( 'Remove the saved key', 'soli-facebook-import' ); ?></label>
+								<?php endif; ?>
 							<?php endif; ?>
 						</td>
 					</tr>

@@ -65,7 +65,7 @@ Meta does not document whether the 90-day limit applies to Page tokens. The plug
 
 If the app uses a Facebook Login for Business configuration, enter its ID under *Login configuration ID*. The dialog then sends `config_id` instead of the permission list. Leave the field empty otherwise.
 
-The App secret is stored in the database like the token and never shown again in full. The plugin does not send `appsecret_proof`, so leave *Require app secret* off.
+The App secret is stored in the database like the token and never shown again in full. To keep it out of the database, set it in `wp-config.php` instead (see [Secrets in wp-config.php](#secrets-in-wp-configphp)). The plugin does not send `appsecret_proof`, so leave *Require app secret* off.
 
 ### Shorter route: a Page token from the Graph API Explorer
 
@@ -81,6 +81,22 @@ The token belongs to your personal Facebook account. It stops working when you l
 
 If the app has *Require app secret* switched on under Settings → Advanced, every call needs an `appsecret_proof`. The plugin does not send one, so leave that switch off.
 
+## Secrets in wp-config.php
+
+By default the settings page stores the access token, the App secret and the Gemini API key in the option `soli_fb_import_settings`, so they end up in every database dump. Define any of them in `wp-config.php` and the plugin uses the constant instead:
+
+```php
+define( 'SOLI_FB_IMPORT_ACCESS_TOKEN', 'EAA…' );
+define( 'SOLI_FB_IMPORT_APP_SECRET', '0123456789abcdef0123456789abcdef' );
+define( 'SOLI_FB_IMPORT_GEMINI_API_KEY', 'AIza…' );
+```
+
+For each constant you set, the settings page drops the field and says the value comes from `wp-config.php`, and saving the settings clears any copy left in the database. *Connect with Facebook* writes the token into the database, so it refuses to run while `SOLI_FB_IMPORT_ACCESS_TOKEN` is set. Use a System User token or a Page token for the constant.
+
+## Images
+
+The plugin downloads photos only over https from `fbcdn.net` and `facebook.com` hosts and their subdomains, and checks each redirect against the same list. It stops a download above 25 MB. Change the hosts with the filter `soli_fb_import_image_hosts` and the limit, in bytes, with `soli_fb_import_max_image_bytes`. A refused image counts as a failed download: the post waits for up to three runs and is then imported without it.
+
 ## Titles
 
 Facebook posts have no title, so the plugin makes one. Start a Facebook post with a short headline line and the plugin uses that line as the title.
@@ -94,7 +110,7 @@ For each imported post, the plugin sends the post text to `gemini-3.8-flash` and
 
 The free tier caps requests per model per day and resets at 09:00 Dutch time. Google changes those caps without notice; AI Studio shows the current ones for your project. A few posts a week fit easily. A first import of many posts can use up Flash, and Flash-Lite then writes the rest.
 
-Google may retire these model names. A retired model returns an error, and the plugin moves on to the next model or the rules. To change the models without a release, use the filter `soli_fb_import_gemini_models`. The filter `soli_fb_import_title` gets the final title, the post text, the timestamp and the source (model name or `rules`).
+Google may retire these model names. A retired model returns an error, and the plugin moves on to the next model or the rules. To change the models without a release, use the filter `soli_fb_import_gemini_models`. The filter `soli_fb_import_title` gets the final title, the post text, the timestamp and the source (model name or `rules`). The plugin strips HTML from whatever the filter returns.
 
 The post meta `_soli_fb_title_source` records which model or rule wrote each title.
 

@@ -18,6 +18,14 @@ class Media_Importer {
 	/** Attachment types that are a photo of the Page's own, not a link preview. */
 	const PHOTO_TYPES = array( 'photo', 'cover_photo', 'profile_media' );
 
+	/** Image hosts, matched as the host itself or a subdomain. Filter: soli_fb_import_image_hosts. */
+	const HOSTS = array( 'fbcdn.net', 'facebook.com' );
+
+	/** Larger downloads are rejected. Filter: soli_fb_import_max_image_bytes. */
+	const MAX_BYTES = 25 * MB_IN_BYTES;
+
+	const MAX_REDIRECTS = 3;
+
 	public function __construct( private Graph_Client $client ) {}
 
 	/**
@@ -122,7 +130,7 @@ class Media_Importer {
 	 * @return int|\WP_Error Attachment id.
 	 */
 	private function sideload( array $image ) {
-		$tmp = download_url( $image['src'], 60 );
+		$tmp = self::download( $image['src'] );
 		if ( is_wp_error( $tmp ) ) {
 			return $tmp;
 		}
@@ -140,6 +148,83 @@ class Media_Importer {
 
 		update_post_meta( $id, self::KEY_META, $image['key'] );
 		return (int) $id;
+	}
+
+	public static function allowed_url( string $url ): bool {
+		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		if ( 'https' !== strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) ) || '' === $host ) {
+			return false;
+		}
+		foreach ( (array) apply_filters( 'soli_fb_import_image_hosts', self::HOSTS ) as $allowed ) {
+			$allowed = strtolower( ltrim( (string) $allowed, '.' ) );
+			if ( '' !== $allowed && ( $host === $allowed || str_ends_with( $host, '.' . $allowed ) ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Downloads to a temporary file. Redirects are followed by hand so each hop
+	 * passes the host check, and the transfer stops just past the size limit.
+	 *
+	 * @return string|\WP_Error Path of the temporary file.
+	 */
+	private static function download( string $url ) {
+		$max = (int) apply_filters( 'soli_fb_import_max_image_bytes', self::MAX_BYTES );
+
+		for ( $hop = 0; $hop <= self::MAX_REDIRECTS; $hop++ ) {
+			if ( ! self::allowed_url( $url ) ) {
+				return new \WP_Error( 'soli_fb_import_host', __( 'the address is not an https address on a Facebook host.', 'soli-facebook-import' ) );
+			}
+
+			$tmp = wp_tempnam( $url );
+			if ( ! $tmp ) {
+				return new \WP_Error( 'soli_fb_import_tmp', __( 'no temporary file could be created.', 'soli-facebook-import' ) );
+			}
+
+			$response = wp_safe_remote_get(
+				$url,
+				array(
+					'timeout'             => 60,
+					'redirection'         => 0,
+					'stream'              => true,
+					'filename'            => $tmp,
+					'limit_response_size' => $max + 1,
+				)
+			);
+			if ( is_wp_error( $response ) ) {
+				wp_delete_file( $tmp );
+				return $response;
+			}
+
+			$code     = (int) wp_remote_retrieve_response_code( $response );
+			$location = (string) wp_remote_retrieve_header( $response, 'location' );
+			if ( $code >= 300 && $code < 400 && '' !== $location ) {
+				wp_delete_file( $tmp );
+				$url = \WP_Http::make_absolute_url( $location, $url );
+				continue;
+			}
+			if ( 200 !== $code ) {
+				wp_delete_file( $tmp );
+				/* translators: %d: HTTP status code */
+				return new \WP_Error( 'soli_fb_import_http', sprintf( __( 'HTTP %d.', 'soli-facebook-import' ), $code ) );
+			}
+
+			$length = (int) wp_remote_retrieve_header( $response, 'content-length' );
+			clearstatcache( true, $tmp );
+			if ( $length > $max || (int) filesize( $tmp ) > $max ) {
+				wp_delete_file( $tmp );
+				return new \WP_Error(
+					'soli_fb_import_size',
+					/* translators: %s: maximum file size, such as 25 MB */
+					sprintf( __( 'the file is larger than %s.', 'soli-facebook-import' ), size_format( $max ) )
+				);
+			}
+			return $tmp;
+		}
+
+		return new \WP_Error( 'soli_fb_import_redirects', __( 'too many redirects.', 'soli-facebook-import' ) );
 	}
 
 	/**

@@ -16,7 +16,7 @@ class Post_Builder {
 	const CAROUSEL_BLOCK = 'soli/image-carousel';
 
 	/**
-	 * First sentence of the first line, without URLs, hashtags and emoji, and
+	 * First sentence of the first line, without HTML, URLs, hashtags and emoji, and
 	 * shortened at a comma or word boundary. Falls back to "Facebook post from
 	 * {date}" for posts without text.
 	 */
@@ -42,6 +42,7 @@ class Post_Builder {
 
 	private static function first_line( string $message ): string {
 		foreach ( preg_split( '/\R/u', $message ) as $line ) {
+			$line = wp_strip_all_tags( $line );
 			$line = preg_replace( '#https?://\S+#iu', '', $line );
 			$line = preg_replace( '/(^|\s)#[\p{L}\p{N}_]+/u', '$1', $line );
 			$line = preg_replace( '/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}\x{20E3}\x{E0020}-\x{E007F}]/u', '', $line );

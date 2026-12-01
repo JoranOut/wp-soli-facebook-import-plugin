@@ -93,7 +93,7 @@ test.describe( 'Connect with Facebook', () => {
 		expect( dialog.searchParams.get( 'state' ) ).toMatch( /^[A-Za-z0-9]{32}$/ );
 		expect( dialog.searchParams.has( 'config_id' ) ).toBe( false );
 
-		const { settings, status, requests } = await importState( page, nonce );
+		const { settings, status, requests, calls } = await importState( page, nonce );
 		expect( settings.access_token ).toBe( 'page-token-1001' );
 		expect( status.connected_at ).toBeGreaterThan( 0 );
 		const days = ( status.data_access_expires - Date.now() / 1000 ) / 86400;
@@ -101,6 +101,14 @@ test.describe( 'Connect with Facebook', () => {
 		expect( days ).toBeLessThan( 91 );
 		expect( requests.filter( ( url ) => url.includes( '/oauth/access_token' ) ) ).toHaveLength( 2 );
 		expect( requests.some( ( url ) => url.includes( '/debug_token' ) ) ).toBe( true );
+
+		// The app secret and the tokens never travel in a URL.
+		expect( requests.some( ( url ) => url.includes( APP_SECRET ) || url.includes( 'access_token=' ) ) ).toBe( false );
+		const exchanges = calls.filter( ( call ) => call.url.includes( '/oauth/access_token' ) );
+		expect( exchanges.map( ( call ) => call.method ) ).toEqual( [ 'POST', 'POST' ] );
+		expect( exchanges[ 0 ].form ).toEqual( expect.arrayContaining( [ 'client_secret', 'code' ] ) );
+		expect( exchanges[ 1 ].form ).toEqual( expect.arrayContaining( [ 'client_secret', 'fb_exchange_token' ] ) );
+		expect( calls.find( ( call ) => call.url.includes( '/debug_token' ) ).auth ).toBe( `Bearer ${ APP_ID }|${ APP_SECRET }` );
 
 		await expect( page.locator( '[data-field="data_access"]' ) ).toContainText( 'Connected on' );
 		await expect( page.locator( '[data-field="data_access"]' ) ).not.toContainText( 'Connect with Facebook again before then' );

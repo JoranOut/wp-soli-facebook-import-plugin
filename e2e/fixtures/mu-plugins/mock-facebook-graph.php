@@ -15,6 +15,12 @@
  * fixture Pages in /me/accounts. Code "no-page-code" gives a user without Pages.
  * debug_token reports data access until the option soli_fb_e2e_data_access.
  * 1008 holds posts shaped like real Soli posts, for the title rules.
+ * 1009 photos from a foreign host, over http, one above the size limit, and one good one.
+ * 1010 a post whose first line carries HTML.
+ * Tokens must come in the Authorization header: a Graph URL carrying access_token
+ * or client_secret gets error 100, and oauth/access_token only answers a POST.
+ * The option soli_fb_e2e_constants (set through /constants) defines the
+ * wp-config.php constants below, as wp-config.php would.
  * Gemini answers by API key: "gemini-key-good…" titles from every model,
  * "gemini-key-perminute…" gives Flash's first call a 429 that asks to retry in 1.2s,
  * "gemini-key-flashquota…" gives 429 on Flash, "gemini-key-rambling…" gives
@@ -30,6 +36,15 @@ const SOLI_FB_E2E_ACCESS   = 'soli_fb_e2e_data_access';
 const SOLI_FB_E2E_APP      = '123456';
 const SOLI_FB_E2E_SECRET   = '0123456789abcdef0123456789abcdef';
 const SOLI_FB_E2E_GEMINI   = 'soli_fb_e2e_gemini';
+const SOLI_FB_E2E_CALLS    = 'soli_fb_e2e_graph_calls';
+const SOLI_FB_E2E_DOWNLOADS = 'soli_fb_e2e_downloads';
+const SOLI_FB_E2E_CONSTANTS = 'soli_fb_e2e_constants';
+
+foreach ( (array) get_option( SOLI_FB_E2E_CONSTANTS, array() ) as $soli_fb_e2e_name => $soli_fb_e2e_value ) {
+	if ( str_starts_with( (string) $soli_fb_e2e_name, 'SOLI_FB_IMPORT_' ) && ! defined( $soli_fb_e2e_name ) ) {
+		define( $soli_fb_e2e_name, (string) $soli_fb_e2e_value );
+	}
+}
 
 function soli_fb_e2e_response( $body, $code = 200 ) {
 	return array(
@@ -111,6 +126,17 @@ function soli_fb_e2e_posts( $page ) {
 					soli_fb_e2e_post( $page, 1, '2026-11-01T10:00:00+0000', 'Vandaag liet de  Pietenband,  aangevuld met twirlpietjes,  weer goed van zich horen tijdens de intocht van Sinterklaas in IJmuiden.' ),
 				),
 			);
+		case '1009':
+			$foreign          = soli_fb_e2e_photo( '' );
+			$foreign['media'] = array( 'image' => array( 'src' => 'https://images.example.org/v/1009_foreign_n.jpg', 'width' => 320, 'height' => 240 ) );
+			unset( $foreign['target'] );
+			$plain          = soli_fb_e2e_photo( '' );
+			$plain['media'] = array( 'image' => array( 'src' => 'http://scontent.fams1-1.fbcdn.net/v/1009_plain_n.jpg', 'width' => 320, 'height' => 240 ) );
+			unset( $plain['target'] );
+			$photos = array( soli_fb_e2e_photo( 'ph1009ok' ), $foreign, $plain, soli_fb_e2e_photo( 'huge1009' ) );
+			return array( array( soli_fb_e2e_post( $page, 1, '2026-10-09T12:00:00+0000', 'Vier foto\'s', array( array( 'type' => 'album', 'description' => 'Album', 'media' => $photos[0]['media'], 'target' => array( 'id' => 'album1009' ), 'subattachments' => array( 'data' => $photos ) ) ) ) ) );
+		case '1010':
+			return array( array( soli_fb_e2e_post( $page, 1, '2026-10-10T12:00:00+0000', "<img src=x onerror=alert(document.domain)>Open repetitie <b>vrijdag</b> in de Dorpskerk\n\nIedereen is welkom." ) ) );
 		case '1007':
 			return array( array( soli_fb_e2e_post( $page, 1, '2026-10-09T12:00:00+0000', 'Kapotte foto', array( soli_fb_e2e_photo( 'broken1007' ) ) ) ) );
 	}
@@ -195,13 +221,21 @@ function soli_fb_e2e_gemini( $url, $args ) {
 add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	$host = wp_parse_url( $url, PHP_URL_HOST );
 
-	if ( $host && str_ends_with( $host, 'fbcdn.net' ) ) {
+	// Any image host, so a download the plugin should have refused still succeeds here.
+	if ( $host && ( str_ends_with( $host, 'fbcdn.net' ) || 'images.example.org' === $host ) ) {
+		$downloads   = get_option( SOLI_FB_E2E_DOWNLOADS, array() );
+		$downloads[] = $url;
+		update_option( SOLI_FB_E2E_DOWNLOADS, $downloads, false );
 		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
 		if ( str_contains( $path, 'broken' ) ) {
 			return soli_fb_e2e_response( 'Forbidden', 403 );
 		}
 		$large = str_contains( $path, '_large_' );
 		$jpeg  = soli_fb_e2e_jpeg( $large ? 1600 : 320, $large ? 1200 : 240, $path );
+		if ( str_contains( $path, 'huge' ) ) {
+			// A valid JPEG padded past the plugin's 25 MB limit.
+			$jpeg .= str_repeat( "\0", 26 * MB_IN_BYTES );
+		}
 		if ( ! empty( $args['stream'] ) && ! empty( $args['filename'] ) ) {
 			file_put_contents( $args['filename'], $jpeg ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 			$response             = soli_fb_e2e_response( '' );
@@ -225,13 +259,29 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	update_option( SOLI_FB_E2E_REQUESTS, $log, false );
 
 	parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
-	$token = (string) ( $query['access_token'] ?? '' );
-	$path  = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
-	$parts = explode( '/', $path ); // [ version, ...edge ]
+	$method  = strtoupper( (string) ( $args['method'] ?? 'GET' ) );
+	$headers = array_change_key_case( (array) ( $args['headers'] ?? array() ) );
+	$auth    = (string) ( $headers['authorization'] ?? '' );
+	$token   = str_starts_with( $auth, 'Bearer ' ) ? substr( $auth, 7 ) : '';
+	$form    = is_array( $args['body'] ?? null ) ? $args['body'] : array();
+	$path    = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
+	$parts   = explode( '/', $path ); // [ version, ...edge ]
 
 	$edge = implode( '/', array_slice( $parts, 1 ) );
 
+	$calls   = get_option( SOLI_FB_E2E_CALLS, array() );
+	$calls[] = array( 'method' => $method, 'url' => $url, 'auth' => $auth, 'form' => array_keys( $form ) );
+	update_option( SOLI_FB_E2E_CALLS, $calls, false );
+
+	if ( isset( $query['access_token'] ) || isset( $query['client_secret'] ) ) {
+		return soli_fb_e2e_error( 100, 'e2e mock: a token or secret was sent in the URL.', 400 );
+	}
+
 	if ( 'oauth/access_token' === $edge ) {
+		if ( 'POST' !== $method ) {
+			return soli_fb_e2e_error( 100, 'e2e mock: oauth/access_token expects a POST.', 400 );
+		}
+		$query = $form;
 		if ( SOLI_FB_E2E_APP !== ( $query['client_id'] ?? '' ) || SOLI_FB_E2E_SECRET !== ( $query['client_secret'] ?? '' ) ) {
 			return soli_fb_e2e_error( 1, 'Error validating client secret.', 400 );
 		}
@@ -285,7 +335,7 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 			return soli_fb_e2e_response( array( 'data' => array() ) );
 		}
 		$data = array();
-		foreach ( array( '1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008' ) as $id ) {
+		foreach ( array( '1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008', '1009', '1010' ) as $id ) {
 			$data[] = array( 'id' => $id, 'access_token' => "page-token-{$id}" );
 		}
 		return soli_fb_e2e_response( array( 'data' => $data ) );
@@ -327,6 +377,8 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 		if ( isset( $pages[ $index + 1 ] ) ) {
 			$next                 = $query;
 			$next['after']        = 'cursor' . ( $index + 1 );
+			// Facebook puts the token into the next link.
+			$next['access_token'] = $token;
 			$body['paging']       = array(
 				'cursors' => array( 'after' => $next['after'] ),
 				'next'    => 'https://graph.facebook.com/' . $parts[0] . '/' . $page . '/posts?' . http_build_query( $next ),
@@ -410,6 +462,8 @@ add_action( 'rest_api_init', function () {
 			return array(
 				'requests' => get_option( SOLI_FB_E2E_REQUESTS, array() ),
 				'gemini'   => get_option( SOLI_FB_E2E_GEMINI, array() ),
+				'calls'    => get_option( SOLI_FB_E2E_CALLS, array() ),
+				'downloads' => get_option( SOLI_FB_E2E_DOWNLOADS, array() ),
 				'mails'    => get_option( SOLI_FB_E2E_MAILS, array() ),
 				'posts'    => soli_fb_e2e_imported_posts(),
 				'media_count' => count( get_posts( array( 'post_type' => 'attachment', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids', 'meta_key' => '_soli_fb_media_key' ) ) ),
@@ -432,7 +486,7 @@ add_action( 'rest_api_init', function () {
 			foreach ( $posts as $id ) {
 				wp_delete_post( $id, true );
 			}
-			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI ) as $option ) {
+			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI, SOLI_FB_E2E_CALLS, SOLI_FB_E2E_DOWNLOADS, SOLI_FB_E2E_CONSTANTS ) as $option ) {
 				delete_option( $option );
 			}
 			wp_clear_scheduled_hook( 'soli_fb_import_run' );
@@ -469,6 +523,16 @@ add_action( 'rest_api_init', function () {
 				$user->add_cap( 'soli_fb_import_manage' );
 			}
 			return array( 'id' => $id, 'email' => $user->user_email );
+		},
+	) );
+
+	// Values for the wp-config.php constants, defined from the next request on.
+	register_rest_route( 'soli-fb-e2e/v1', '/constants', array(
+		'methods'             => 'POST',
+		'permission_callback' => $admin,
+		'callback'            => function ( WP_REST_Request $request ) {
+			update_option( SOLI_FB_E2E_CONSTANTS, (array) $request['constants'], false );
+			return true;
 		},
 	) );
 
