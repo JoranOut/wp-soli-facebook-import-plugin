@@ -15,6 +15,8 @@ class Post_Builder {
 
 	const CAROUSEL_BLOCK = 'soli/image-carousel';
 
+	const FEATURED_IMAGE_BLOCK = 'soli/featured-image';
+
 	/**
 	 * First sentence of the first line, without HTML, URLs, hashtags and emoji, and
 	 * shortened at a comma or word boundary. Falls back to "Facebook post from
@@ -87,13 +89,14 @@ class Post_Builder {
 	}
 
 	/**
-	 * Paragraph blocks for the message, then the carousel when there is more than
-	 * one image, then a link to Facebook for a video this plugin skipped.
+	 * The featured-image block, the message as paragraphs, a link to Facebook for
+	 * a video this plugin skipped, and last the carousel when there is more than
+	 * one image.
 	 *
 	 * @param int[] $carousel_ids Attachment ids; the carousel is added for two or more.
 	 */
 	public static function content( string $message, array $carousel_ids, bool $has_video, string $permalink ): string {
-		$blocks = array();
+		$blocks = array( self::featured_image() );
 
 		foreach ( preg_split( '/\R{2,}/u', trim( $message ) ) as $paragraph ) {
 			$paragraph = trim( $paragraph );
@@ -102,10 +105,6 @@ class Post_Builder {
 			}
 			$html     = make_clickable( nl2br( esc_html( $paragraph ), false ) );
 			$blocks[] = self::paragraph( $html );
-		}
-
-		if ( count( $carousel_ids ) > 1 ) {
-			$blocks[] = self::carousel( $carousel_ids );
 		}
 
 		if ( $has_video && '' !== $permalink ) {
@@ -118,7 +117,34 @@ class Post_Builder {
 			);
 		}
 
+		if ( count( $carousel_ids ) > 1 ) {
+			$blocks[] = self::carousel( $carousel_ids );
+		}
+
 		return implode( "\n\n", $blocks );
+	}
+
+	/**
+	 * The block wp-soli-featured-image-plugin puts at the top of every new post
+	 * through the post type template, locked in place like the template locks it.
+	 * WordPress applies that template only to empty posts, so an imported post
+	 * needs it written into its content.
+	 */
+	private static function featured_image(): string {
+		return serialize_block(
+			array(
+				'blockName'    => self::FEATURED_IMAGE_BLOCK,
+				'attrs'        => array(
+					'lock' => array(
+						'move'   => true,
+						'remove' => true,
+					),
+				),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		);
 	}
 
 	private static function paragraph( string $html ): string {
