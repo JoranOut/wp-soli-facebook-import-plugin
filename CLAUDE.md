@@ -11,7 +11,7 @@ inc/class-status.php                option soli_fb_import_status: last run/succe
 inc/class-graph-client.php          /me/accounts → Page token, /{page}/posts with paging, ?ids=…&fields=images for full-size photos
 inc/class-graph-exception.php       Graph error codes → editor-facing messages
 inc/class-media-importer.php        picks photos from attachments/subattachments, sideloads them, reuses by _soli_fb_media_key
-inc/class-post-builder.php          rule-based title, paragraph blocks, soli/image-carousel block (serialize_block)
+inc/class-post-builder.php          rule-based title; content as soli/featured-image, paragraphs, soli/image-carousel (serialize_block)
 inc/class-title-writer.php          title through Gemini (Flash, then Flash-Lite), falling back to Post_Builder::title()
 inc/class-importer.php              one run: lock, fetch, oldest first, dedupe, create post (draft or publish), advance cursor
 inc/class-cron.php                  hook soli_fb_import_run, 15-minute schedule, self-heal, overdue detection
@@ -42,6 +42,7 @@ e2e/fixtures/mu-plugins/            Graph + fbcdn mock and test-state REST route
 - **One failure mail per streak.** `failure_mailed` resets on the next successful run.
 - **The Page token is fetched on every run** and not stored; Meta does not document how long a Page token derived from a System User token lives.
 - **Carousel markup** matches what the carousel editor saves: self-closing `<!-- wp:soli/image-carousel {"images":[{"id","url","alt"}]} /-->`, `url` the medium size. Read `src/image-carousel/edit.js` (`toImage()`) and `block.json` in `wp-soli-image-carousel-plugin` before changing it.
+- **Block order**: `soli/featured-image` first (with the `lock` the featured-image plugin's post template sets), then the message paragraphs and the video link, then the carousel for two or more images. WordPress applies a post type template only to empty posts, so an imported post would otherwise lack the block. The tests environment does not load the featured-image plugin; the specs check the serialized content only.
 - **Page token lookup has two steps.** `/me/accounts` first; it leaves out Pages a user reaches only through a Business portfolio (seen with a real token on 2026-11-27: right scopes and granular scope on the Page, empty list). Then `/{page-id}?fields=access_token`. Mock token `business-token` covers that path.
 - **A Page token pasted directly works too** (the Graph API Explorer route in the README). `/me/accounts` with a Page token returns error 100, which `use_page_token()` swallows, so the token is used as entered. Covered by an e2e test.
 - **Everything goes through `soli_fb_import_manage`**: the menu page, the admin-post handlers including the OAuth callback, the notices. Failure and reminder mails go to every user with the capability (`Access::recipients()`), falling back to `admin_email`.

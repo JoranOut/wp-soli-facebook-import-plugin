@@ -26,6 +26,15 @@ function bearer( calls, fragment ) {
 	return calls.find( ( call ) => decodeURIComponent( call.url ).includes( fragment ) )?.auth;
 }
 
+/**
+ * Names of the top-level blocks in the post content, in order.
+ */
+function blockNames( content ) {
+	return [ ...content.matchAll( /<!-- wp:([a-z0-9/-]+)/g ) ].map( ( match ) => ( match[ 1 ].includes( '/' ) ? match[ 1 ] : `core/${ match[ 1 ] }` ) );
+}
+
+const FEATURED_IMAGE_BLOCK = '<!-- wp:soli/featured-image {"lock":{"move":true,"remove":true}} /-->';
+
 test.describe( 'Importing Facebook posts', () => {
 	let nonce;
 
@@ -55,7 +64,8 @@ test.describe( 'Importing Facebook posts', () => {
 		expect( post.permalink ).toBe( 'https://www.facebook.com/1001/posts/1' );
 		expect( post.created_time ).toBe( '2026-10-05T18:30:00+0000' );
 		expect( post.featured ).toBe( 0 );
-		expect( post.content.match( /<!-- wp:paragraph -->/g ) ).toHaveLength( 2 );
+		expect( post.content.startsWith( FEATURED_IMAGE_BLOCK ) ).toBe( true );
+		expect( blockNames( post.content ) ).toEqual( [ 'soli/featured-image', 'core/paragraph', 'core/paragraph' ] );
 		expect( post.content ).toContain( '<a href="https://soli.nl/concert?id=12&#038;ref=fb" rel="nofollow">' );
 		expect( post.content ).toContain( 'Tot dan!' );
 		expect( carouselIds( post.content ) ).toBeNull();
@@ -102,6 +112,7 @@ test.describe( 'Importing Facebook posts', () => {
 		expect( post.attached ).toEqual( [ post.featured ] );
 		expect( post.featured_width ).toBe( 1600 );
 		expect( carouselIds( post.content ) ).toBeNull();
+		expect( blockNames( post.content )[ 0 ] ).toBe( 'soli/featured-image' );
 	} );
 
 	test( 'album of five images gets a featured image and a carousel that renders', async ( { page } ) => {
@@ -113,6 +124,10 @@ test.describe( 'Importing Facebook posts', () => {
 		expect( post.attached ).toHaveLength( 5 );
 		expect( post.featured ).toBe( post.attached[ 0 ] );
 		expect( carouselIds( post.content ) ).toEqual( post.attached );
+		const names = blockNames( post.content );
+		expect( names[ 0 ] ).toBe( 'soli/featured-image' );
+		expect( names.at( -1 ) ).toBe( 'soli/image-carousel' );
+		expect( names.slice( 1, -1 ).every( ( name ) => name === 'core/paragraph' ) ).toBe( true );
 
 		// The editor parses the generated block as the carousel, not as invalid content.
 		await page.goto( `/wp-admin/post.php?post=${ post.id }&action=edit` );
@@ -216,6 +231,7 @@ test.describe( 'Importing Facebook posts', () => {
 		expect( posts[ 0 ].featured ).toBe( 0 );
 		expect( posts[ 0 ].attached ).toEqual( [] );
 		expect( posts[ 0 ].content ).toContain( '<a href="https://www.facebook.com/1006/posts/1">Watch it on Facebook</a>' );
+		expect( blockNames( posts[ 0 ].content )[ 0 ] ).toBe( 'soli/featured-image' );
 	} );
 
 	test( 'the WP-Cron event imports without a logged-in user', async ( { page } ) => {
