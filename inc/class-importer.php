@@ -2,6 +2,7 @@
 /**
  * One import run: fetches the Page's new posts, oldest first, and creates a
  * post (draft or published, per the settings) for each one not imported yet.
+ * Recent posts that changed on Facebook are updated, unless someone edited them here.
  */
 
 namespace Soli\FacebookImport;
@@ -17,17 +18,22 @@ class Importer {
 	const CREATED_META    = '_soli_fb_created_time';
 	const MISSING_META    = '_soli_fb_missing_images';
 	const TITLE_META      = '_soli_fb_title_source';
+	const SOURCE_META     = '_soli_fb_source_hash';
+	const WRITTEN_META    = '_soli_fb_written_hash';
 	const LOCK_OPTION     = 'soli_fb_import_lock';
 	const LOCK_TTL        = 15 * MINUTE_IN_SECONDS;
 	const MAX_PER_RUN     = 10;
 	const MAX_ATTEMPTS    = 3;
+	const UPDATE_DAYS     = 30;
 
 	/**
-	 * @return array{imported: int, skipped: int, waiting: int, errors: string[], locked?: bool}
+	 * @return array{imported: int, updated: int, kept: int[], skipped: int, waiting: int, errors: string[], locked?: bool}
 	 */
 	public static function run(): array {
 		$result = array(
 			'imported' => 0,
+			'updated'  => 0,
+			'kept'     => array(),
 			'skipped'  => 0,
 			'waiting'  => 0,
 			'errors'   => array(),
@@ -99,7 +105,14 @@ class Importer {
 		$client  = Graph_Client::from_settings();
 		$client->use_page_token();
 
-		$since = max( Settings::since_timestamp(), Status::cursor( $page_id ) );
+		$cursor    = Status::cursor( $page_id );
+		$since_new = max( Settings::since_timestamp(), $cursor );
+		$since     = $since_new;
+		$days      = self::update_days();
+		if ( $days > 0 && $cursor > 0 ) {
+			// Reach back past the cursor to see edits to recent posts.
+			$since = max( Settings::since_timestamp(), min( $cursor, time() - $days * DAY_IN_SECONDS ) );
+		}
 		$posts = $client->posts_since( $since );
 
 		// Oldest first, so the cursor never moves past a post that failed.
@@ -112,9 +125,18 @@ class Importer {
 			$fb_id   = (string) $post['id'];
 			$created = Graph_Client::timestamp( $post );
 
-			if ( self::find_existing( $fb_id ) ) {
+			$existing = self::find_existing( $fb_id );
+			if ( $existing ) {
 				++$result['skipped'];
 				Status::advance_cursor( $page_id, $created );
+				if ( $processed < self::max_per_run() && self::refresh( $existing, $post, $media, $result ) ) {
+					++$processed;
+				}
+				continue;
+			}
+
+			// Older than the cursor and not here: deleted in WordPress, so not imported again.
+			if ( $created < $since_new ) {
 				continue;
 			}
 
@@ -171,6 +193,121 @@ class Importer {
 	}
 
 	/**
+	 * Brings an imported post in line with its Facebook post when that changed.
+	 * A post someone edited here (content or featured image) is left alone, and
+	 * the title is never touched. Posts imported before this check existed only
+	 * get their Facebook state recorded: whether they were edited here is unknown.
+	 *
+	 * @return bool Whether it did work that counts toward the per-run maximum.
+	 */
+	private static function refresh( int $post_id, array $post, Media_Importer $media, array &$result ): bool {
+		if ( 'trash' === get_post_status( $post_id ) ) {
+			return false;
+		}
+
+		$signature = Media_Importer::signature( $post );
+		$recorded  = (string) get_post_meta( $post_id, self::SOURCE_META, true );
+		if ( $recorded === $signature ) {
+			return false;
+		}
+		if ( '' === $recorded ) {
+			update_post_meta( $post_id, self::SOURCE_META, $signature );
+			return false;
+		}
+		if ( self::fingerprint( $post_id ) !== (string) get_post_meta( $post_id, self::WRITTEN_META, true ) ) {
+			update_post_meta( $post_id, self::SOURCE_META, $signature );
+			$result['kept'][] = $post_id;
+			return false;
+		}
+
+		$fb_id      = (string) $post['id'];
+		$permalink  = (string) get_post_meta( $post_id, self::PERMALINK_META, true );
+		$found      = $media->collect( $post );
+		$downloaded = $media->import( $found['images'] );
+		$missing    = count( $found['images'] ) - count( $downloaded['ids'] );
+
+		if ( $downloaded['errors'] ) {
+			$attempts = Status::count_attempt( $fb_id );
+			array_push( $result['errors'], ...$downloaded['errors'] );
+			if ( $attempts < self::MAX_ATTEMPTS ) {
+				$result['errors'][] = sprintf(
+					/* translators: 1: Facebook post link, 2: attempt number, 3: maximum attempts */
+					__( 'Facebook post %1$s changed, but its post here was not updated (attempt %2$d of %3$d). It is retried on the next run.', 'soli-facebook-import' ),
+					'' !== $permalink ? $permalink : $fb_id,
+					$attempts,
+					self::MAX_ATTEMPTS
+				);
+				return true;
+			}
+			$result['errors'][] = sprintf(
+				/* translators: 1: Facebook post link, 2: number of images, 3: number of attempts */
+				__( 'The post for Facebook post %1$s was updated without %2$d image(s) after %3$d attempts. Add them by hand.', 'soli-facebook-import' ),
+				'' !== $permalink ? $permalink : $fb_id,
+				$missing,
+				$attempts
+			);
+		}
+
+		$updated = wp_update_post(
+			wp_slash(
+				array(
+					'ID'           => $post_id,
+					'post_content' => Post_Builder::content( (string) ( $post['message'] ?? '' ), $downloaded['ids'], $found['has_video'], $permalink ),
+				)
+			),
+			true
+		);
+		if ( is_wp_error( $updated ) ) {
+			$result['errors'][] = sprintf(
+				/* translators: 1: Facebook post id, 2: error message */
+				__( 'Could not update the post for Facebook post %1$s: %2$s', 'soli-facebook-import' ),
+				$fb_id,
+				$updated->get_error_message()
+			);
+			return true;
+		}
+
+		self::attach( $post_id, $downloaded['ids'] );
+		if ( $downloaded['ids'] ) {
+			set_post_thumbnail( $post_id, $downloaded['ids'][0] );
+		} else {
+			delete_post_thumbnail( $post_id );
+		}
+		if ( $missing > 0 ) {
+			update_post_meta( $post_id, self::MISSING_META, $missing );
+		} else {
+			delete_post_meta( $post_id, self::MISSING_META );
+		}
+
+		Status::clear_attempts( $fb_id );
+		self::remember( $post_id, $signature );
+		++$result['updated'];
+		return true;
+	}
+
+	/**
+	 * Records the Facebook state this post now matches, and what the import
+	 * wrote, so a later run can tell a Facebook edit from an edit made here.
+	 */
+	private static function remember( int $post_id, string $signature ): void {
+		update_post_meta( $post_id, self::SOURCE_META, $signature );
+		update_post_meta( $post_id, self::WRITTEN_META, self::fingerprint( $post_id ) );
+	}
+
+	private static function fingerprint( int $post_id ): string {
+		clean_post_cache( $post_id );
+		return md5( get_post_field( 'post_content', $post_id, 'raw' ) . '|' . (int) get_post_thumbnail_id( $post_id ) );
+	}
+
+	private static function attach( int $post_id, array $attachment_ids ): void {
+		foreach ( $attachment_ids as $attachment_id ) {
+			if ( 0 === (int) get_post_field( 'post_parent', $attachment_id ) ) {
+				wp_update_post( array( 'ID' => $attachment_id, 'post_parent' => $post_id ) );
+			}
+		}
+	}
+
+	/**
 	 * @return int|\WP_Error
 	 */
 	private static function create_post( array $post, array $attachment_ids, bool $has_video, int $author, int $missing ) {
@@ -208,11 +345,7 @@ class Importer {
 			return $post_id;
 		}
 
-		foreach ( $attachment_ids as $attachment_id ) {
-			if ( 0 === (int) get_post_field( 'post_parent', $attachment_id ) ) {
-				wp_update_post( array( 'ID' => $attachment_id, 'post_parent' => $post_id ) );
-			}
-		}
+		self::attach( $post_id, $attachment_ids );
 		if ( $attachment_ids ) {
 			set_post_thumbnail( $post_id, $attachment_ids[0] );
 		}
@@ -225,6 +358,7 @@ class Importer {
 			}
 		}
 
+		self::remember( $post_id, Media_Importer::signature( $post ) );
 		return $post_id;
 	}
 
@@ -255,9 +389,18 @@ class Importer {
 		return $admins ? (int) $admins[0] : 0;
 	}
 
+	private static function update_days(): int {
+		/**
+		 * How many days back a run looks for Facebook posts that changed. 0 turns updates off.
+		 *
+		 * @param int $days Default 30.
+		 */
+		return max( 0, (int) apply_filters( 'soli_fb_import_update_days', self::UPDATE_DAYS ) );
+	}
+
 	private static function max_per_run(): int {
 		/**
-		 * Maximum number of new Facebook posts one run imports. The rest waits for the next run.
+		 * Maximum number of Facebook posts one run imports or updates. The rest waits for the next run.
 		 *
 		 * @param int $max Default 10.
 		 */

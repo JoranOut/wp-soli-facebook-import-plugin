@@ -34,23 +34,9 @@ class Media_Importer {
 	 * @return array{images: array<int, array{key: string, src: string, caption: string}>, has_video: bool}
 	 */
 	public function collect( array $post ): array {
-		$items     = array();
-		$has_video = false;
-
-		foreach ( (array) ( $post['attachments']['data'] ?? array() ) as $attachment ) {
-			$children = (array) ( $attachment['subattachments']['data'] ?? array() );
-			foreach ( $children ? $children : array( $attachment ) as $item ) {
-				$type = (string) ( $item['type'] ?? '' );
-				if ( str_contains( $type, 'video' ) || ! empty( $item['media']['source'] ) ) {
-					$has_video = true;
-					continue;
-				}
-				$src = (string) ( $item['media']['image']['src'] ?? '' );
-				if ( '' !== $src && in_array( $type, self::PHOTO_TYPES, true ) ) {
-					$items[] = $item;
-				}
-			}
-		}
+		$picked    = self::pick( $post );
+		$items     = $picked['items'];
+		$has_video = $picked['has_video'];
 
 		$photo_ids = array_filter( array_map( fn( $item ) => (string) ( $item['target']['id'] ?? '' ), $items ) );
 		$largest   = $photo_ids ? $this->client->largest_images( $photo_ids ) : array();
@@ -69,6 +55,52 @@ class Media_Importer {
 
 		return array(
 			'images'    => $images,
+			'has_video' => $has_video,
+		);
+	}
+
+	/**
+	 * A fingerprint of the post as Facebook has it: text, photos, captions and
+	 * video. Built from stable ids, not from the signed image URLs, and without
+	 * Graph calls, so it is cheap to compare on every run.
+	 */
+	public static function signature( array $post ): string {
+		$picked = self::pick( $post );
+		$photos = array();
+		foreach ( $picked['items'] as $item ) {
+			$id       = (string) ( $item['target']['id'] ?? '' );
+			$photos[] = array(
+				'' !== $id ? $id : (string) wp_parse_url( (string) $item['media']['image']['src'], PHP_URL_PATH ),
+				(string) ( $item['description'] ?? '' ),
+			);
+		}
+		return md5( (string) wp_json_encode( array( (string) ( $post['message'] ?? '' ), $photos, $picked['has_video'] ) ) );
+	}
+
+	/**
+	 * @return array{items: array[], has_video: bool} The photo attachments in order.
+	 */
+	private static function pick( array $post ): array {
+		$items     = array();
+		$has_video = false;
+
+		foreach ( (array) ( $post['attachments']['data'] ?? array() ) as $attachment ) {
+			$children = (array) ( $attachment['subattachments']['data'] ?? array() );
+			foreach ( $children ? $children : array( $attachment ) as $item ) {
+				$type = (string) ( $item['type'] ?? '' );
+				if ( str_contains( $type, 'video' ) || ! empty( $item['media']['source'] ) ) {
+					$has_video = true;
+					continue;
+				}
+				$src = (string) ( $item['media']['image']['src'] ?? '' );
+				if ( '' !== $src && in_array( $type, self::PHOTO_TYPES, true ) ) {
+					$items[] = $item;
+				}
+			}
+		}
+
+		return array(
+			'items'     => $items,
 			'has_video' => $has_video,
 		);
 	}

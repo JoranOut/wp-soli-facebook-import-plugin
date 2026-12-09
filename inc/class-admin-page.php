@@ -449,6 +449,13 @@ class Admin_Page {
 			$result['imported'],
 			$result['skipped']
 		);
+		if ( ! empty( $result['updated'] ) ) {
+			$summary .= ' ' . sprintf(
+				/* translators: %d: number of posts updated */
+				__( '%d post(s) updated because they changed on Facebook.', 'soli-facebook-import' ),
+				$result['updated']
+			);
+		}
 		if ( $result['waiting'] ) {
 			$summary .= ' ' . sprintf(
 				/* translators: %d: number of posts left for the next run */
@@ -461,6 +468,15 @@ class Admin_Page {
 		echo '<div class="notice ' . esc_attr( $class ) . '" id="soli-fb-run-result"><p>' . esc_html( $summary ) . '</p>';
 		if ( $result['imported'] ) {
 			echo '<p><a href="' . esc_url( admin_url( 'edit.php?post_type=post&post_status=' . ( Settings::publishes() ? 'publish' : 'draft' ) ) ) . '">' . esc_html__( 'View the imported posts', 'soli-facebook-import' ) . '</a></p>';
+		}
+		if ( ! empty( $result['kept'] ) ) {
+			echo '<p>' . esc_html__( 'Changed on Facebook, but not updated because they were edited here:', 'soli-facebook-import' ) . '</p><ul class="soli-fb-kept">';
+			foreach ( $result['kept'] as $post_id ) {
+				$link = get_edit_post_link( (int) $post_id, 'raw' );
+				$name = get_the_title( (int) $post_id );
+				echo '<li>' . ( $link ? '<a href="' . esc_url( $link ) . '">' . esc_html( $name ) . '</a>' : esc_html( $name ) ) . '</li>';
+			}
+			echo '</ul>';
 		}
 		foreach ( $result['errors'] as $error ) {
 			echo '<p>' . esc_html( $error ) . '</p>';
