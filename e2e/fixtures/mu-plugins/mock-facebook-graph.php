@@ -17,6 +17,9 @@
  * 1008 holds posts shaped like real Soli posts, for the title rules.
  * 1009 photos from a foreign host, over http, one above the size limit, and one good one.
  * 1010 a post whose first line carries HTML.
+ * 1011 posts from the last days that change on Facebook: the option set through
+ * /edit picks the version. Post 1 goes from one photo to two and then to only the
+ * second, post 2 changes its text, post 3 is 40 days old and outside the update window.
  * Tokens must come in the Authorization header: a Graph URL carrying access_token
  * or client_secret gets error 100, and oauth/access_token only answers a POST.
  * The option soli_fb_e2e_constants (set through /constants) defines the
@@ -39,6 +42,7 @@ const SOLI_FB_E2E_GEMINI   = 'soli_fb_e2e_gemini';
 const SOLI_FB_E2E_CALLS    = 'soli_fb_e2e_graph_calls';
 const SOLI_FB_E2E_DOWNLOADS = 'soli_fb_e2e_downloads';
 const SOLI_FB_E2E_CONSTANTS = 'soli_fb_e2e_constants';
+const SOLI_FB_E2E_EDIT      = 'soli_fb_e2e_edit';
 
 foreach ( (array) get_option( SOLI_FB_E2E_CONSTANTS, array() ) as $soli_fb_e2e_name => $soli_fb_e2e_value ) {
 	if ( str_starts_with( (string) $soli_fb_e2e_name, 'SOLI_FB_IMPORT_' ) && ! defined( $soli_fb_e2e_name ) ) {
@@ -139,6 +143,24 @@ function soli_fb_e2e_posts( $page ) {
 			return array( array( soli_fb_e2e_post( $page, 1, '2026-10-10T12:00:00+0000', "<img src=x onerror=alert(document.domain)>Open repetitie <b>vrijdag</b> in de Dorpskerk\n\nIedereen is welkom." ) ) );
 		case '1007':
 			return array( array( soli_fb_e2e_post( $page, 1, '2026-10-09T12:00:00+0000', 'Kapotte foto', array( soli_fb_e2e_photo( 'broken1007' ) ) ) ) );
+		case '1011':
+			$version = (int) get_option( SOLI_FB_E2E_EDIT, 0 );
+			$ago     = fn( $days ) => gmdate( 'Y-m-d\TH:i:sO', ( intdiv( time(), DAY_IN_SECONDS ) - $days ) * DAY_IN_SECONDS + 12 * HOUR_IN_SECONDS );
+			$a       = soli_fb_e2e_photo( 'ph1011a', 'Foto A' );
+			$b       = soli_fb_e2e_photo( 'ph1011b', 'Foto B' );
+			$album   = fn( $photos ) => array( array( 'type' => 'album', 'description' => 'Album', 'media' => $photos[0]['media'], 'target' => array( 'id' => 'album1011' ), 'subattachments' => array( 'data' => $photos ) ) );
+			$first   = array(
+				array( 'Eerste versie van het bericht', array( $a ) ),
+				array( 'Tweede versie, nu met twee foto\'s', $album( array( $a, $b ) ) ),
+				array( 'Derde versie, alleen foto B', array( $b ) ),
+			)[ min( $version, 2 ) ];
+			return array(
+				array(
+					soli_fb_e2e_post( $page, 2, $ago( 2 ), $version ? 'Tekst op Facebook aangepast' : 'Tekst die nog verandert' ),
+					soli_fb_e2e_post( $page, 1, $ago( 3 ), $first[0], $first[1] ),
+					soli_fb_e2e_post( $page, 3, $ago( 40 ), $version ? 'Oud bericht, aangepast' : 'Oud bericht' ),
+				),
+			);
 	}
 	return null;
 }
@@ -335,7 +357,7 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 			return soli_fb_e2e_response( array( 'data' => array() ) );
 		}
 		$data = array();
-		foreach ( array( '1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008', '1009', '1010' ) as $id ) {
+		foreach ( array( '1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008', '1009', '1010', '1011' ) as $id ) {
 			$data[] = array( 'id' => $id, 'access_token' => "page-token-{$id}" );
 		}
 		return soli_fb_e2e_response( array( 'data' => $data ) );
@@ -441,6 +463,7 @@ function soli_fb_e2e_imported_posts() {
 				'permalink'      => get_post_meta( $id, '_soli_fb_permalink', true ),
 				'created_time'   => get_post_meta( $id, '_soli_fb_created_time', true ),
 				'missing_images' => (int) get_post_meta( $id, '_soli_fb_missing_images', true ),
+				'modified_gmt'   => $post->post_modified_gmt,
 				'preview'        => get_preview_post_link( $id ),
 				'link'           => get_permalink( $id ),
 			);
@@ -486,7 +509,7 @@ add_action( 'rest_api_init', function () {
 			foreach ( $posts as $id ) {
 				wp_delete_post( $id, true );
 			}
-			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI, SOLI_FB_E2E_CALLS, SOLI_FB_E2E_DOWNLOADS, SOLI_FB_E2E_CONSTANTS ) as $option ) {
+			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI, SOLI_FB_E2E_CALLS, SOLI_FB_E2E_DOWNLOADS, SOLI_FB_E2E_CONSTANTS, SOLI_FB_E2E_EDIT ) as $option ) {
 				delete_option( $option );
 			}
 			wp_clear_scheduled_hook( 'soli_fb_import_run' );
@@ -532,6 +555,16 @@ add_action( 'rest_api_init', function () {
 		'permission_callback' => $admin,
 		'callback'            => function ( WP_REST_Request $request ) {
 			update_option( SOLI_FB_E2E_CONSTANTS, (array) $request['constants'], false );
+			return true;
+		},
+	) );
+
+	// The version of the Page 1011 posts that Facebook returns from now on.
+	register_rest_route( 'soli-fb-e2e/v1', '/edit', array(
+		'methods'             => 'POST',
+		'permission_callback' => $admin,
+		'callback'            => function ( WP_REST_Request $request ) {
+			update_option( SOLI_FB_E2E_EDIT, (int) $request['version'], false );
 			return true;
 		},
 	) );

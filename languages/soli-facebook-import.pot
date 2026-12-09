@@ -2,30 +2,30 @@
 # This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"POT-Creation-Date: 2026-12-09T11:15:29+00:00\n"
 "Project-Id-Version: Soli Facebook Import 0.1.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/wp-soli-facebook-import-plugin\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-11-30T07:05:58+00:00\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: soli-facebook-import\n"
+"X-Generator: WP-CLI 3.0.1\n"
 
 #. Plugin Name of the plugin
-#: wp-soli-facebook-import-plugin.php
+#: wp-soli-facebook-import-plugin.php:3
 msgid "Soli Facebook Import"
 msgstr ""
 
 #. Description of the plugin
-#: wp-soli-facebook-import-plugin.php
+#: wp-soli-facebook-import-plugin.php:4
 msgid "Imports new posts from Soli's own Facebook Page as posts (draft or published), with their images in the media library."
 msgstr ""
 
 #. Author of the plugin
-#: wp-soli-facebook-import-plugin.php
+#: wp-soli-facebook-import-plugin.php:6
 msgid "Joran Out"
 msgstr ""
 
@@ -56,321 +56,337 @@ msgstr ""
 
 #: inc/class-admin-page.php:29
 #: inc/class-admin-page.php:30
-#: inc/class-admin-page.php:75
+#: inc/class-admin-page.php:93
 msgid "Facebook import"
 msgstr ""
 
-#: inc/class-admin-page.php:66
-#: inc/class-admin-page.php:443
+#. translators: %s: name of the PHP constant
+#: inc/class-admin-page.php:74
+#, php-format
+msgid "Set in wp-config.php with %s. Change it there."
+msgstr ""
+
+#: inc/class-admin-page.php:84
+#: inc/class-admin-page.php:489
 #: inc/class-facebook-login.php:75
 msgid "You are not allowed to manage the Facebook import."
 msgstr ""
 
-#: inc/class-admin-page.php:76
+#: inc/class-admin-page.php:94
 msgid "Imports new posts from the Facebook Page, as drafts or published right away. Images are copied into the media library; posts with several images get an image carousel."
 msgstr ""
 
-#: inc/class-admin-page.php:82
+#: inc/class-admin-page.php:100
 msgid "Settings"
 msgstr ""
 
-#: inc/class-admin-page.php:88
+#: inc/class-admin-page.php:106
 msgid "Page ID"
 msgstr ""
 
-#: inc/class-admin-page.php:91
+#: inc/class-admin-page.php:109
 msgid "The numeric ID of the Facebook Page."
 msgstr ""
 
-#: inc/class-admin-page.php:95
+#: inc/class-admin-page.php:113
 msgid "Access token"
 msgstr ""
 
 #. translators: %s: last characters of the token
-#: inc/class-admin-page.php:101
+#: inc/class-admin-page.php:122
 #, php-format
 msgid "A token ending in %s is saved. Leave the field empty to keep it."
 msgstr ""
 
 #. translators: %s: last characters of the token
-#: inc/class-admin-page.php:102
+#: inc/class-admin-page.php:123
 msgid "No token saved. Use \"Connect with Facebook\" above, or paste a System User token or a Page token (see the README)."
 msgstr ""
 
-#: inc/class-admin-page.php:106
+#: inc/class-admin-page.php:127
 msgid "Remove the saved token"
 msgstr ""
 
-#: inc/class-admin-page.php:111
+#: inc/class-admin-page.php:133
 msgid "App ID"
 msgstr ""
 
-#: inc/class-admin-page.php:114
+#: inc/class-admin-page.php:136
 msgid "Needed for \"Connect with Facebook\" and for the data access date. In the Meta app dashboard under App settings → Basic."
 msgstr ""
 
-#: inc/class-admin-page.php:118
+#: inc/class-admin-page.php:140
 msgid "App secret"
 msgstr ""
 
 #. translators: %s: last characters of the app secret
-#: inc/class-admin-page.php:124
+#: inc/class-admin-page.php:149
 #, php-format
 msgid "An app secret ending in %s is saved. Leave the field empty to keep it."
 msgstr ""
 
 #. translators: %s: last characters of the app secret
-#: inc/class-admin-page.php:125
+#: inc/class-admin-page.php:150
 msgid "No app secret saved."
 msgstr ""
 
-#: inc/class-admin-page.php:129
+#: inc/class-admin-page.php:154
 msgid "Remove the saved app secret"
 msgstr ""
 
-#: inc/class-admin-page.php:134
+#: inc/class-admin-page.php:160
 msgid "Login configuration ID"
 msgstr ""
 
-#: inc/class-admin-page.php:137
+#: inc/class-admin-page.php:163
 msgid "Optional. Only when the app uses a Facebook Login for Business configuration; leave empty to ask for the permissions directly."
 msgstr ""
 
-#: inc/class-admin-page.php:141
+#: inc/class-admin-page.php:167
 msgid "Graph API version"
 msgstr ""
 
 #. translators: %s: default Graph API version
-#: inc/class-admin-page.php:146
+#: inc/class-admin-page.php:172
 #, php-format
 msgid "Leave empty to use the plugin default (%s), which moves along with plugin updates."
 msgstr ""
 
-#: inc/class-admin-page.php:152
+#: inc/class-admin-page.php:178
 msgid "Check for new posts"
 msgstr ""
 
-#: inc/class-admin-page.php:165
+#: inc/class-admin-page.php:191
 msgid "Imported posts are"
 msgstr ""
 
-#: inc/class-admin-page.php:168
+#: inc/class-admin-page.php:194
 msgid "Drafts, for an editor to publish"
 msgstr ""
 
-#: inc/class-admin-page.php:169
+#: inc/class-admin-page.php:195
 msgid "Published right away"
 msgstr ""
 
-#: inc/class-admin-page.php:171
+#: inc/class-admin-page.php:197
 msgid "Applies to posts imported from now on. Jetpack Social does not share imported posts, so they do not appear on the Facebook Page a second time."
 msgstr ""
 
-#: inc/class-admin-page.php:175
+#: inc/class-admin-page.php:201
 msgid "Gemini API key"
 msgstr ""
 
 #. translators: %s: last characters of the API key
-#: inc/class-admin-page.php:181
+#: inc/class-admin-page.php:210
 #, php-format
 msgid "A key ending in %s is saved. Leave the field empty to keep it."
 msgstr ""
 
 #. translators: %s: last characters of the API key
-#: inc/class-admin-page.php:182
+#: inc/class-admin-page.php:211
 msgid "Optional. Without a key, the title is taken from the first line of the Facebook post."
 msgstr ""
 
-#: inc/class-admin-page.php:185
+#: inc/class-admin-page.php:214
 msgid "With a key from Google AI Studio (aistudio.google.com), Gemini Flash writes the titles, or Gemini Flash-Lite when Flash is over its limit. When both fail, the first line is used and the import carries on. The text of each imported post is sent to Google."
 msgstr ""
 
-#: inc/class-admin-page.php:187
+#: inc/class-admin-page.php:216
 msgid "Remove the saved key"
 msgstr ""
 
-#: inc/class-admin-page.php:192
+#: inc/class-admin-page.php:222
 msgid "Post author"
 msgstr ""
 
-#: inc/class-admin-page.php:201
+#: inc/class-admin-page.php:231
 msgid "— First administrator —"
 msgstr ""
 
-#: inc/class-admin-page.php:209
+#: inc/class-admin-page.php:239
 msgid "Category"
 msgstr ""
 
-#: inc/class-admin-page.php:219
+#: inc/class-admin-page.php:249
 msgid "— Default category —"
 msgstr ""
 
-#: inc/class-admin-page.php:227
+#: inc/class-admin-page.php:257
 msgid "Import posts newer than"
 msgstr ""
 
-#: inc/class-admin-page.php:230
+#: inc/class-admin-page.php:260
 msgid "Optional. Keeps the first run from importing the whole history of the Page."
 msgstr ""
 
-#: inc/class-admin-page.php:234
+#: inc/class-admin-page.php:264
 msgid "Save settings"
 msgstr ""
 
-#: inc/class-admin-page.php:244
-#: inc/class-admin-page.php:256
+#: inc/class-admin-page.php:274
+#: inc/class-admin-page.php:286
 msgid "Connect with Facebook"
 msgstr ""
 
-#: inc/class-admin-page.php:246
+#: inc/class-admin-page.php:276
 msgid "Log in with a Facebook account that manages the Page. The plugin then stores a Page token itself. Facebook ends the access after 90 days; connecting again renews it, and you get a reminder two weeks before."
 msgstr ""
 
-#: inc/class-admin-page.php:248
+#: inc/class-admin-page.php:278
 msgid "Add this exact URL to Valid OAuth Redirect URIs in the Meta app:"
 msgstr ""
 
-#: inc/class-admin-page.php:256
+#: inc/class-admin-page.php:286
 msgid "Connect with Facebook again"
 msgstr ""
 
-#: inc/class-admin-page.php:265
+#: inc/class-admin-page.php:295
 msgid "Save the Page ID, App ID and App secret below first."
 msgstr ""
 
-#: inc/class-admin-page.php:275
+#: inc/class-admin-page.php:305
 #: inc/class-status.php:202
 msgid "never"
 msgstr ""
 
-#: inc/class-admin-page.php:278
+#: inc/class-admin-page.php:308
 msgid "Status"
 msgstr ""
 
-#: inc/class-admin-page.php:280
+#: inc/class-admin-page.php:310
 msgid "The Soli Image Carousel plugin is not active. Posts with several images still get the carousel block, but it shows nothing until that plugin is activated."
 msgstr ""
 
-#: inc/class-admin-page.php:285
+#: inc/class-admin-page.php:315
 msgid "Last successful run"
 msgstr ""
 
-#: inc/class-admin-page.php:289
+#: inc/class-admin-page.php:319
 msgid "Last run"
 msgstr ""
 
-#: inc/class-admin-page.php:293
+#: inc/class-admin-page.php:323
 msgid "Last error"
 msgstr ""
 
 #. translators: %d: number of failed runs in a row
-#: inc/class-admin-page.php:301
+#: inc/class-admin-page.php:331
 #, php-format
 msgid "(%d failed run in a row)"
 msgid_plural "(%d failed runs in a row)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: inc/class-admin-page.php:308
+#: inc/class-admin-page.php:338
 msgid "none"
 msgstr ""
 
-#: inc/class-admin-page.php:313
+#: inc/class-admin-page.php:343
 msgid "Newest imported Facebook post"
 msgstr ""
 
-#: inc/class-admin-page.php:314
+#: inc/class-admin-page.php:344
 msgid "none yet"
 msgstr ""
 
-#: inc/class-admin-page.php:317
+#: inc/class-admin-page.php:347
 msgid "Facebook data access until"
 msgstr ""
 
-#: inc/class-admin-page.php:323
+#: inc/class-admin-page.php:353
 msgid "Connect with Facebook again before then."
 msgstr ""
 
-#: inc/class-admin-page.php:326
+#: inc/class-admin-page.php:356
 msgid "unknown (needs the App ID and App secret)"
 msgstr ""
 
 #. translators: 1: date, 2: user name
-#: inc/class-admin-page.php:333
+#: inc/class-admin-page.php:363
 #, php-format
 msgid "Connected on %1$s by %2$s."
 msgstr ""
 
-#: inc/class-admin-page.php:343
+#: inc/class-admin-page.php:373
 msgid "Titles by Gemini"
 msgstr ""
 
-#: inc/class-admin-page.php:347
+#: inc/class-admin-page.php:377
 msgid "off (no API key; titles come from the first line)"
 msgstr ""
 
 #. translators: 1: date, 2: Gemini model name
-#: inc/class-admin-page.php:352
+#: inc/class-admin-page.php:382
 #, php-format
 msgid "Last title written on %1$s by %2$s."
 msgstr ""
 
-#: inc/class-admin-page.php:358
+#: inc/class-admin-page.php:388
 msgid "no title written yet"
 msgstr ""
 
 #. translators: 1: date, 2: model and error message
-#: inc/class-admin-page.php:364
+#: inc/class-admin-page.php:394
 #, php-format
 msgid "Failed on %1$s: %2$s"
 msgstr ""
 
-#: inc/class-admin-page.php:374
+#: inc/class-admin-page.php:404
 msgid "Next scheduled run"
 msgstr ""
 
-#: inc/class-admin-page.php:375
+#: inc/class-admin-page.php:405
 msgid "not scheduled (the import is not configured)"
 msgstr ""
 
-#: inc/class-admin-page.php:383
+#: inc/class-admin-page.php:413
 msgid "Run import now"
 msgstr ""
 
-#: inc/class-admin-page.php:390
+#: inc/class-admin-page.php:420
 msgid "Settings saved."
 msgstr ""
 
-#: inc/class-admin-page.php:392
+#: inc/class-admin-page.php:422
 msgid "Some settings were not saved:"
 msgstr ""
 
-#: inc/class-admin-page.php:400
+#: inc/class-admin-page.php:430
 msgid "Connected with Facebook. The Page token is saved."
 msgstr ""
 
-#: inc/class-admin-page.php:404
+#: inc/class-admin-page.php:434
 msgid "Connecting with Facebook failed. The saved token was not changed."
 msgstr ""
 
-#: inc/class-admin-page.php:412
+#: inc/class-admin-page.php:442
 msgid "An import is already running. Try again in a few minutes."
 msgstr ""
 
 #. translators: 1: number of posts created, 2: number of posts already imported
-#: inc/class-admin-page.php:418
+#: inc/class-admin-page.php:448
 #, php-format
 msgid "Import finished: %1$d new post(s), %2$d already imported."
 msgstr ""
 
+#. translators: %d: number of posts updated
+#: inc/class-admin-page.php:455
+#, php-format
+msgid "%d post(s) updated because they changed on Facebook."
+msgstr ""
+
 #. translators: %d: number of posts left for the next run
-#: inc/class-admin-page.php:425
+#: inc/class-admin-page.php:462
 #, php-format
 msgid "%d more wait for the next run."
 msgstr ""
 
-#: inc/class-admin-page.php:433
+#: inc/class-admin-page.php:470
 msgid "View the imported posts"
+msgstr ""
+
+#: inc/class-admin-page.php:473
+msgid "Changed on Facebook, but not updated because they were edited here:"
 msgstr ""
 
 #: inc/class-cron.php:25
@@ -395,20 +411,24 @@ msgstr ""
 msgid "Facebook returned without a login code. Try again."
 msgstr ""
 
+#: inc/class-facebook-login.php:116
+msgid "The access token is set in wp-config.php, so a login cannot replace it. Remove the constant first."
+msgstr ""
+
 #. translators: %s: Facebook Page ID
-#: inc/class-facebook-login.php:125
+#: inc/class-facebook-login.php:128
 #, php-format
 msgid "The Facebook account you logged in with cannot reach Page %s. Log in with an account that has a role on that Page, and select the Page when Facebook asks which Pages to share."
 msgstr ""
 
 #. translators: %s: site name
-#: inc/class-facebook-login.php:174
+#: inc/class-facebook-login.php:177
 #, php-format
 msgid "[%s] Reconnect the Facebook import"
 msgstr ""
 
 #. translators: 1: date data access ends, 2: settings page URL
-#: inc/class-facebook-login.php:179
+#: inc/class-facebook-login.php:182
 #, php-format
 msgid ""
 "Facebook ends the import's access to the Page on %1$s. After that no new Facebook posts are imported.\n"
@@ -417,18 +437,18 @@ msgid ""
 "%2$s"
 msgstr ""
 
-#: inc/class-graph-client.php:124
+#: inc/class-graph-client.php:115
 msgid "Facebook did not return an access token."
 msgstr ""
 
 #. translators: %s: error message from the HTTP layer
-#: inc/class-graph-client.php:318
+#: inc/class-graph-client.php:342
 #, php-format
 msgid "Could not reach Facebook: %s"
 msgstr ""
 
 #. translators: %d: HTTP status code
-#: inc/class-graph-client.php:337
+#: inc/class-graph-client.php:361
 #, php-format
 msgid "Facebook returned an unexpected response (HTTP %d)."
 msgstr ""
@@ -467,36 +487,78 @@ msgstr ""
 msgid "%1$s (Graph API error %2$s, HTTP %3$d: %4$s)"
 msgstr ""
 
-#: inc/class-importer.php:37
+#: inc/class-importer.php:43
 msgid "The import is not configured: enter a Page ID and an access token."
 msgstr ""
 
 #. translators: 1: Facebook post link, 2: attempt number, 3: maximum attempts
-#: inc/class-importer.php:138
+#: inc/class-importer.php:160
 #, php-format
 msgid "Facebook post %1$s was not imported (attempt %2$d of %3$d). It is retried on the next run; newer posts wait for it."
 msgstr ""
 
 #. translators: 1: Facebook post link, 2: number of images, 3: number of attempts
-#: inc/class-importer.php:149
+#: inc/class-importer.php:171
 #, php-format
 msgid "Facebook post %1$s was imported without %2$d image(s) after %3$d attempts. Add them by hand."
 msgstr ""
 
 #. translators: 1: Facebook post id, 2: error message
-#: inc/class-importer.php:160
+#: inc/class-importer.php:182
 #, php-format
 msgid "Could not create a post for Facebook post %1$s: %2$s"
 msgstr ""
 
+#. translators: 1: Facebook post link, 2: attempt number, 3: maximum attempts
+#: inc/class-importer.php:235
+#, php-format
+msgid "Facebook post %1$s changed, but its post here was not updated (attempt %2$d of %3$d). It is retried on the next run."
+msgstr ""
+
+#. translators: 1: Facebook post link, 2: number of images, 3: number of attempts
+#: inc/class-importer.php:244
+#, php-format
+msgid "The post for Facebook post %1$s was updated without %2$d image(s) after %3$d attempts. Add them by hand."
+msgstr ""
+
+#. translators: 1: Facebook post id, 2: error message
+#: inc/class-importer.php:263
+#, php-format
+msgid "Could not update the post for Facebook post %1$s: %2$s"
+msgstr ""
+
 #. translators: 1: file name, 2: error message
-#: inc/class-media-importer.php:92
+#: inc/class-media-importer.php:132
 #, php-format
 msgid "Image %1$s could not be downloaded: %2$s"
 msgstr ""
 
+#: inc/class-media-importer.php:210
+msgid "the address is not an https address on a Facebook host."
+msgstr ""
+
+#: inc/class-media-importer.php:215
+msgid "no temporary file could be created."
+msgstr ""
+
+#. translators: %d: HTTP status code
+#: inc/class-media-importer.php:243
+#, php-format
+msgid "HTTP %d."
+msgstr ""
+
+#. translators: %s: maximum file size, such as 25 MB
+#: inc/class-media-importer.php:253
+#, php-format
+msgid "the file is larger than %s."
+msgstr ""
+
+#: inc/class-media-importer.php:259
+msgid "too many redirects."
+msgstr ""
+
 #. translators: %s: date the Facebook post was published
-#: inc/class-post-builder.php:38
+#: inc/class-post-builder.php:40
 #, php-format
 msgid "Facebook post from %s"
 msgstr ""
@@ -511,35 +573,35 @@ msgstr ""
 msgid "Watch it on Facebook"
 msgstr ""
 
-#: inc/class-settings.php:86
+#: inc/class-settings.php:112
 msgid "The Page ID must contain digits only."
 msgstr ""
 
-#: inc/class-settings.php:96
+#: inc/class-settings.php:122
 msgid "The access token contains characters a Facebook token never has. It was not saved."
 msgstr ""
 
-#: inc/class-settings.php:104
+#: inc/class-settings.php:130
 msgid "The App ID must contain digits only."
 msgstr ""
 
-#: inc/class-settings.php:114
+#: inc/class-settings.php:140
 msgid "The App secret must be 32 characters, 0-9 and a-f. It was not saved."
 msgstr ""
 
-#: inc/class-settings.php:122
+#: inc/class-settings.php:148
 msgid "The login configuration ID must contain digits only."
 msgstr ""
 
-#: inc/class-settings.php:132
+#: inc/class-settings.php:158
 msgid "The Gemini API key contains characters an API key never has. It was not saved."
 msgstr ""
 
-#: inc/class-settings.php:140
+#: inc/class-settings.php:166
 msgid "The Graph API version must look like v27.0."
 msgstr ""
 
-#: inc/class-settings.php:159
+#: inc/class-settings.php:185
 msgid "The date must be in the format YYYY-MM-DD."
 msgstr ""
 
@@ -567,55 +629,20 @@ msgid ""
 msgstr ""
 
 #. translators: 1: HTTP status code, 2: message from Gemini
-#: inc/class-title-writer.php:113
+#: inc/class-title-writer.php:153
 #, php-format
 msgid "HTTP %1$d: %2$s"
 msgstr ""
 
-#: inc/class-title-writer.php:115
+#: inc/class-title-writer.php:155
 msgid "no details"
 msgstr ""
 
-#. translators: %s: reason code from Gemini, such as SAFETY
-#: inc/class-title-writer.php:134
+#: inc/class-title-writer.php:176
 #, php-format
 msgid "no usable title (%s)"
 msgstr ""
 
-#: inc/class-title-writer.php:135
+#: inc/class-title-writer.php:177
 msgid "no usable title"
-msgstr ""
-
-#. translators: %s: name of the PHP constant
-#: inc/class-admin-page.php
-#, php-format
-msgid "Set in wp-config.php with %s. Change it there."
-msgstr ""
-
-#: inc/class-facebook-login.php
-msgid "The access token is set in wp-config.php, so a login cannot replace it. Remove the constant first."
-msgstr ""
-
-#: inc/class-media-importer.php
-msgid "the address is not an https address on a Facebook host."
-msgstr ""
-
-#: inc/class-media-importer.php
-msgid "no temporary file could be created."
-msgstr ""
-
-#. translators: %d: HTTP status code
-#: inc/class-media-importer.php
-#, php-format
-msgid "HTTP %d."
-msgstr ""
-
-#. translators: %s: maximum file size, such as 25 MB
-#: inc/class-media-importer.php
-#, php-format
-msgid "the file is larger than %s."
-msgstr ""
-
-#: inc/class-media-importer.php
-msgid "too many redirects."
 msgstr ""

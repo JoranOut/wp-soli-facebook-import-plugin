@@ -1,6 +1,6 @@
 # wp-soli-facebook-import-plugin
 
-Imports new posts from Soli's own Facebook Page as draft or published posts (setting `post_status`) through the Graph API. No scraping. README.md has the Meta setup.
+Imports new posts from Soli's own Facebook Page as draft or published posts (setting `post_status`) through the Graph API, and updates them when the Facebook post changes. No scraping. README.md has the Meta setup.
 
 ## Layout
 
@@ -13,7 +13,7 @@ inc/class-graph-exception.php       Graph error codes → editor-facing messages
 inc/class-media-importer.php        picks photos from attachments/subattachments, sideloads them, reuses by _soli_fb_media_key
 inc/class-post-builder.php          rule-based title; content as soli/featured-image, paragraphs, soli/image-carousel (serialize_block)
 inc/class-title-writer.php          title through Gemini (Flash, then Flash-Lite), falling back to Post_Builder::title()
-inc/class-importer.php              one run: lock, fetch, oldest first, dedupe, create post (draft or publish), advance cursor
+inc/class-importer.php              one run: lock, fetch, oldest first, dedupe, create post (draft or publish), update changed posts, advance cursor
 inc/class-cron.php                  hook soli_fb_import_run, 15-minute schedule, self-heal, overdue detection
 inc/class-admin-page.php            Settings → Facebook import, admin-post handlers soli_fb_import_save / soli_fb_import_run
 inc/class-admin-notices.php         error / reconnect / overdue notice on every admin screen
@@ -24,13 +24,13 @@ e2e/fixtures/mu-plugins/            Graph + fbcdn mock and test-state REST route
 
 ## Data
 
-- Post meta: `_soli_fb_title_source` (Gemini model or `rules`), `_soli_fb_post_id` (dedupe key), `_soli_fb_permalink`, `_soli_fb_created_time`, `_soli_fb_missing_images` (only when imported without some images).
+- Post meta: `_soli_fb_title_source` (Gemini model or `rules`), `_soli_fb_post_id` (dedupe key), `_soli_fb_permalink`, `_soli_fb_created_time`, `_soli_fb_missing_images` (only when imported without some images), `_soli_fb_source_hash` (`Media_Importer::signature()` of the Facebook post the content matches), `_soli_fb_written_hash` (md5 of the content and featured image id the import last wrote).
 - Attachment meta: `_soli_fb_media_key` = `photo:{id}` or `url:{md5 of path}`.
 - Options: `soli_fb_import_settings`, `soli_fb_import_status`, `soli_fb_import_lock` (atomic `add_option`, stale after 15 min). Transient `soli_fb_import_flash_{user}` carries the run result across the redirect.
 - Settings also hold `app_id`, `app_secret`, `gemini_api_key` (both masked like the token) and `config_id`. Status also holds `connected_at`, `connected_by`, `data_access_expires`, `data_access_checked`, `reconnect_mailed`, `title_ok_time`, `title_ok_model`, `title_error`, `title_error_time`.
 - Capability `soli_fb_import_manage`. Granted to the administrator role on activation, and once per `Access::VERSION` on `admin_init` (option `soli_fb_import_access_version`) for sites that updated without activating. Other users get it from outside the plugin: Soli manages user access with User Access Manager, so the plugin has no access screen (removed on 2026-11-27 at the owner's request). uninstall.php removes the capability from every role and user.
 - Transient `soli_fb_import_oauth_{user}` holds the login `state` for 15 minutes.
-- Filters: `soli_fb_import_mail_threshold` (default 3), `soli_fb_import_max_per_run` (default 10), `soli_fb_import_allow_social_share` (default false), `soli_fb_import_gemini_models` (default `Title_Writer::MODELS`), `soli_fb_import_title` (final title), `soli_fb_import_gemini_retry_sleep` (seconds to sleep before a retry), `soli_fb_import_image_hosts` (default `Media_Importer::HOSTS`), `soli_fb_import_max_image_bytes` (default 25 MB).
+- Filters: `soli_fb_import_mail_threshold` (default 3), `soli_fb_import_max_per_run` (default 10, imports and updates together), `soli_fb_import_update_days` (default 30, 0 turns updates off), `soli_fb_import_allow_social_share` (default false), `soli_fb_import_gemini_models` (default `Title_Writer::MODELS`), `soli_fb_import_title` (final title), `soli_fb_import_gemini_retry_sleep` (seconds to sleep before a retry), `soli_fb_import_image_hosts` (default `Media_Importer::HOSTS`), `soli_fb_import_max_image_bytes` (default 25 MB).
 - Constants `SOLI_FB_IMPORT_ACCESS_TOKEN`, `SOLI_FB_IMPORT_APP_SECRET`, `SOLI_FB_IMPORT_GEMINI_API_KEY` override the stored value (`Settings::CONSTANTS`). `Settings::save()` blanks a key that a constant sets, and the settings page shows the constant's name instead of the field.
 
 ## Decisions
@@ -55,14 +55,16 @@ e2e/fixtures/mu-plugins/            Graph + fbcdn mock and test-state REST route
 - **Tokens never go in a URL.** `Graph_Client` sends the token as `Authorization: Bearer`, strips `access_token` from `paging.next`, and POSTs both `oauth/access_token` calls with a form body. Meta's docs (read 2026-12-01) show only the `access_token` parameter and GET for these calls; the header and the POST were not tried against the real API yet. `debug_token` keeps `input_token` in the query, the only form Meta documents; the app token goes in the header. The mock refuses `access_token` or `client_secret` in a URL and a GET on `oauth/access_token`.
 - **Titles are stripped of HTML** in `Title_Writer::title()` after the `soli_fb_import_title` filter. The import runs as a user with `unfiltered_html`, so core does not catch markup from the first line (stored XSS, fixed 2026-12-01). An empty result falls back to the dated title.
 - **Images download only over https from `fbcdn.net` / `facebook.com`** (and subdomains), redirects followed by hand with the same check, at most 25 MB (`limit_response_size` plus a size check). `media_handle_sideload()` still checks the type from the content.
+- **Updates** (owner, 2026-12-09: update only posts nobody edited in WordPress). A run fetches from 30 days back or the cursor, whichever is older. A post already imported whose `signature()` differs from `_soli_fb_source_hash` gets new content, featured image, carousel and `_soli_fb_missing_images`. The title, status and date stay. The signature uses the message, photo ids (URL path when a photo has none), captions and the video flag. It leaves out `updated_time`, which Meta's docs say also changes when someone comments, and the signed fbcdn URLs. It also needs no Graph call, so the runs stay cheap. "Edited here" means the content or featured image differs from `_soli_fb_written_hash`. The title is not part of it, so a new title does not block updates. Such a post gets its new signature recorded and lands in `result['kept']` once per Facebook change. Posts without a source hash (imported before updates existed) get it recorded as a baseline and are never updated, because the import cannot know whether someone edited them. A post older than the cursor that is not found was deleted here and is not imported again. Trashed posts are not updated. Publishing a draft in the block editor reserializes the content, and the e2e test proves the hash still matches (tests environment without the featured-image plugin, so `soli/featured-image` goes through `core/missing`).
 - Cron runs with no user; `Importer::run()` switches to the configured author for the run.
 
 ## Testing
 
+- `e2e/updates.spec.js`: Page 1011, with dates relative to today; `soli-fb-e2e/v1/edit` sets the version Facebook returns. Proven on 2026-12-09: without the "edited here" check, without the deleted-post skip, and with `echo $undefined_variable;` in `refresh()`, each failed the matching test(s). Reverted; 4 pass.
 - `e2e/hardening.spec.js`: Page 1009 (foreign host, http, oversized image), Page 1010 (markup in the first line), and the wp-config constants, which the mock defines from the option set through `soli-fb-e2e/v1/constants`.
 - Ports 8914 (dev) / 8915 (tests). `.wp-env.json` loads `../wp-soli-image-carousel-plugin`; CI checks it out and builds it there (`test.yml`). Without its `build/` the block does not register.
-- The mock in `e2e/fixtures/mu-plugins/mock-facebook-graph.php` picks a fixture by Page ID (1001 to 1008, listed in its header). It also answers Gemini by API key (`gemini-key-good|perminute|flashquota|rambling|down…`) and records each call, header included, for `e2e/titles.spec.js`. Token `invalid-token` gets error 190. `/posts` only answers with `page-token-{id}`, so the tests prove the `/me/accounts` swap.
-- Test-only REST routes `soli-fb-e2e/v1/state|reset|second-run` (manage_options), called through `?rest_route=`.
+- The mock in `e2e/fixtures/mu-plugins/mock-facebook-graph.php` picks a fixture by Page ID (1001 to 1011, listed in its header). It also answers Gemini by API key (`gemini-key-good|perminute|flashquota|rambling|down…`) and records each call, header included, for `e2e/titles.spec.js`. Token `invalid-token` gets error 190. `/posts` only answers with `page-token-{id}`, so the tests prove the `/me/accounts` swap.
+- Test-only REST routes `soli-fb-e2e/v1/state|reset|second-run|edit` (manage_options), called through `?rest_route=`.
 - `e2e/connect.spec.js` never reaches facebook.com: Playwright does not route redirects, so the test catches the plugin's own 302 to the dialog with `route.fetch( { maxRedirects: 0 } )`, and blocks every facebook.com request. The mock answers `oauth/access_token` and `debug_token` for app `123456`; see its header.
 - `e2e/access.spec.js` creates the editor `fb-editor` through the test route `soli-fb-e2e/v1/user`, with `grant: true` giving it the capability directly.
 - `runImport()` waits for either `admin-post.php` or the redirect, so PHP output during the import (which breaks the redirect) fails as a diagnostic, not a timeout. The cron test reads stdout and stderr of `wp cron event run`.
