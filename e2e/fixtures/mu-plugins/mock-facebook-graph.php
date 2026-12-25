@@ -29,7 +29,12 @@
  * "gemini-key-flashquota…" gives 429 on Flash, "gemini-key-rambling…" gives
  * Flash an answer that is not the requested JSON, "gemini-key-down…" fails on
  * every model. A title is "{Flash|Lite}: {first three words of the post}", in
- * JSON only when the request asks for application/json.
+ * JSON only when the request asks for application/json. When the schema offers
+ * orchestras, the answer names those that appear in the post, adds Pietenband
+ * for a post about Sinterklaas (which the text rules cannot infer), and says
+ * "none" otherwise.
+ * /orchestras creates the "orkesten" category with children, each with a
+ * generated fallback image; /reset removes them.
  */
 
 const SOLI_FB_E2E_REQUESTS = 'soli_fb_e2e_requests';
@@ -162,7 +167,9 @@ function soli_fb_e2e_posts( $page ) {
 				array( 'Eerste versie van het bericht', array( $a ) ),
 				array( 'Tweede versie, nu met twee foto\'s', $album( array( $a, $b ) ) ),
 				array( 'Derde versie, alleen foto B', array( $b ) ),
-			)[ min( $version, 2 ) ];
+				array( 'Vierde versie, zonder foto', array() ),
+				array( 'Vijfde versie, nog steeds zonder foto', array() ),
+			)[ min( $version, 4 ) ];
 			return array(
 				array(
 					soli_fb_e2e_post( $page, 2, $ago( 2 ), $version ? 'Tekst op Facebook aangepast' : 'Tekst die nog verandert' ),
@@ -228,7 +235,16 @@ function soli_fb_e2e_gemini( $url, $args ) {
 	} elseif ( $flash && str_starts_with( $key, 'gemini-key-rambling' ) ) {
 		$answer = "Hier zijn drie titels:\n```json\n{\"titles\": [\"Een\", \"Twee\"]}\n```";
 	} else {
-		$answer = wp_json_encode( array( 'title' => '"' . $answer . '."' ), JSON_UNESCAPED_UNICODE );
+		$reply = array( 'title' => '"' . $answer . '."' );
+		$enum  = $body['generationConfig']['responseJsonSchema']['properties']['orchestras']['items']['enum'] ?? null;
+		if ( is_array( $enum ) ) {
+			$named = array_values( array_filter( $enum, fn( $name ) => ! in_array( $name, array( 'all', 'none' ), true ) && false !== mb_stripos( $text, $name ) ) );
+			if ( false !== mb_stripos( $text, 'sinterklaas' ) && in_array( 'Pietenband', $enum, true ) ) {
+				$named[] = 'Pietenband';
+			}
+			$reply['orchestras'] = $named ? array_values( array_unique( $named ) ) : array( 'none' );
+		}
+		$answer = wp_json_encode( $reply, JSON_UNESCAPED_UNICODE );
 	}
 
 	return soli_fb_e2e_response(
@@ -470,6 +486,7 @@ function soli_fb_e2e_imported_posts() {
 				'fb_id'          => get_post_meta( $id, '_soli_fb_post_id', true ),
 				'title_source'   => get_post_meta( $id, '_soli_fb_title_source', true ),
 				'template'       => get_post_meta( $id, '_wp_page_template', true ),
+				'category_names' => wp_get_post_categories( $id, array( 'fields' => 'names' ) ),
 				'permalink'      => get_post_meta( $id, '_soli_fb_permalink', true ),
 				'created_time'   => get_post_meta( $id, '_soli_fb_created_time', true ),
 				'missing_images' => (int) get_post_meta( $id, '_soli_fb_missing_images', true ),
@@ -522,6 +539,7 @@ add_action( 'rest_api_init', function () {
 			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI, SOLI_FB_E2E_CALLS, SOLI_FB_E2E_DOWNLOADS, SOLI_FB_E2E_CONSTANTS, SOLI_FB_E2E_EDIT, SOLI_FB_E2E_NO_TEMPLATE ) as $option ) {
 				delete_option( $option );
 			}
+			soli_fb_e2e_remove_orchestras();
 			wp_clear_scheduled_hook( 'soli_fb_import_run' );
 			return array( 'deleted_posts' => count( $posts ), 'deleted_media' => count( $media ) );
 		},
@@ -569,6 +587,15 @@ add_action( 'rest_api_init', function () {
 		},
 	) );
 
+	// The "orkesten" category with the given children; `images` names those with an enabled fallback image.
+	register_rest_route( 'soli-fb-e2e/v1', '/orchestras', array(
+		'methods'             => 'POST',
+		'permission_callback' => $admin,
+		'callback'            => function ( WP_REST_Request $request ) {
+			return soli_fb_e2e_create_orchestras( (array) $request['names'], (array) $request['images'] );
+		},
+	) );
+
 	// Whether the active theme offers the Aankondiging template.
 	register_rest_route( 'soli-fb-e2e/v1', '/template', array(
 		'methods'             => 'POST',
@@ -598,3 +625,38 @@ add_action( 'rest_api_init', function () {
 		},
 	) );
 } );
+
+function soli_fb_e2e_create_orchestras( array $names, array $with_image ) {
+	require_once ABSPATH . 'wp-admin/includes/image.php';
+	soli_fb_e2e_remove_orchestras();
+	$parent = wp_insert_term( 'Orkesten', 'category', array( 'slug' => 'orkesten' ) );
+	$result = array();
+	foreach ( $names as $name ) {
+		$term = wp_insert_term( (string) $name, 'category', array( 'parent' => $parent['term_id'] ) );
+		$id   = (int) $term['term_id'];
+		$image = 0;
+		if ( in_array( $name, $with_image, true ) ) {
+			$upload = wp_upload_bits( 'orkest-' . sanitize_title( $name ) . '.jpg', null, soli_fb_e2e_jpeg( 400, 300, (string) $name ) );
+			$image  = wp_insert_attachment( array( 'post_mime_type' => 'image/jpeg', 'post_title' => (string) $name, 'post_status' => 'inherit' ), $upload['file'] );
+			wp_update_attachment_metadata( $image, wp_generate_attachment_metadata( $image, $upload['file'] ) );
+			update_post_meta( $image, '_soli_fb_e2e_orchestra', 1 );
+			update_term_meta( $id, 'soli_featured_image_enabled', 1 );
+			update_term_meta( $id, 'soli_featured_image_id', $image );
+		}
+		$result[ (string) $name ] = array( 'id' => $id, 'image' => (int) $image );
+	}
+	return $result;
+}
+
+function soli_fb_e2e_remove_orchestras() {
+	foreach ( get_posts( array( 'post_type' => 'attachment', 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids', 'meta_key' => '_soli_fb_e2e_orchestra' ) ) as $id ) {
+		wp_delete_attachment( $id, true );
+	}
+	$parent = get_term_by( 'slug', 'orkesten', 'category' );
+	if ( $parent ) {
+		foreach ( get_term_children( $parent->term_id, 'category' ) as $child ) {
+			wp_delete_term( $child, 'category' );
+		}
+		wp_delete_term( $parent->term_id, 'category' );
+	}
+}

@@ -1,8 +1,9 @@
 <?php
 /**
- * Picks the title of an imported post. With a Gemini API key it asks Gemini
- * Flash, then Flash-Lite, and falls back to the rules in Post_Builder::title()
- * when neither gives a usable title. Gemini never blocks an import.
+ * Picks the title of an imported post and the orchestras it is about. With a
+ * Gemini API key it asks Gemini Flash, then Flash-Lite, in one call for both,
+ * and falls back to the rules in Post_Builder::title() and
+ * Orchestras::from_text() when neither answers. Gemini never blocks an import.
  */
 
 namespace Soli\FacebookImport;
@@ -41,7 +42,9 @@ class Title_Writer {
 		. 'Wrong: De Bigband speelde zaterdag in de Dorpskerk. Right: Bigband laat de Dorpskerk swingen. '
 		. 'Wrong: Op 14 december is het kerstconcert. Right: Kerstconcert op 14 december: zet het in je agenda. '
 		. 'Keep a name or date when it is the news, as for a concert that is coming up. Stay true to the post: no facts, numbers or superlatives it does not support. '
-		. 'No emoji, no hashtags, no quotation marks (an apostrophe, as in Soli\'s, is fine), no exclamation marks, no full stop at the end, no clickbait questions or teasers. Reply with JSON: {"title": "..."}.';
+		. 'No emoji, no hashtags, no quotation marks (an apostrophe, as in Soli\'s, is fine), no exclamation marks, no full stop at the end, no clickbait questions or teasers.';
+
+	const TITLE_REPLY = ' Reply with JSON: {"title": "..."}.';
 
 	/** A per-minute limit asks to wait a few seconds; a daily limit asks for hours and ends the model's run. */
 	const MAX_RETRY_DELAY = 30;
@@ -54,12 +57,16 @@ class Title_Writer {
 	/** Models that ran out of quota or were overloaded during this request; skipped for the rest of the run. */
 	private static array $exhausted = array();
 
+	const ORCHESTRA_PROMPT = ' Also say which orchestras or groups of the association the post is about, choosing only from this list: %s. Answer ["all"] when the post is about the whole association or every group, and ["none"] when no group in the list fits. Reply with JSON: {"title": "...", "orchestras": ["..."]}.';
+
 	/**
-	 * @return array{title: string, source: string}
+	 * @return array{title: string, source: string, orchestras: int[]}
 	 */
 	public static function title( string $message, int $created ): array {
-		$title  = '';
-		$source = self::SOURCE_RULES;
+		$title      = '';
+		$source     = self::SOURCE_RULES;
+		$names      = null;
+		$orchestras = Orchestras::all();
 
 		$key = (string) Settings::get( 'gemini_api_key' );
 		if ( '' !== $key && '' !== trim( $message ) ) {
@@ -67,9 +74,9 @@ class Title_Writer {
 				if ( isset( self::$exhausted[ $model ] ) ) {
 					continue;
 				}
-				$result = self::ask( $key, $model, $message );
+				$result = self::ask( $key, $model, $message, $orchestras );
 				if ( is_wp_error( $result ) && self::wait_for_retry( $result ) ) {
-					$result = self::ask( $key, $model, $message );
+					$result = self::ask( $key, $model, $message, $orchestras );
 				}
 				if ( is_wp_error( $result ) ) {
 					if ( in_array( $result->get_error_code(), array( 'quota', 'unavailable' ), true ) ) {
@@ -78,7 +85,8 @@ class Title_Writer {
 					Status::record_title_error( $model, $result->get_error_message() );
 					continue;
 				}
-				$title  = $result;
+				$title  = $result['title'];
+				$names  = $result['orchestras'];
 				$source = $model;
 				Status::record_title_success( $model );
 				break;
@@ -96,8 +104,9 @@ class Title_Writer {
 		}
 
 		return array(
-			'title'  => $title,
-			'source' => $source,
+			'title'      => $title,
+			'source'     => $source,
+			'orchestras' => null === $names ? Orchestras::from_text( $message, $orchestras ) : Orchestras::from_names( $names, $orchestras ),
 		);
 	}
 
@@ -107,11 +116,42 @@ class Title_Writer {
 	}
 
 	/**
-	 * @return string|\WP_Error The cleaned title.
+	 * The title schema, plus an orchestras list limited to the known names
+	 * when the site has orchestra categories.
+	 *
+	 * @param array<int, string> $orchestras
 	 */
-	private static function ask( string $key, string $model, string $message ) {
+	private static function schema( array $orchestras ): array {
+		$schema = self::SCHEMA;
+		if ( $orchestras ) {
+			$schema['properties']['orchestras'] = array(
+				'type'        => 'array',
+				'description' => 'The orchestras or groups the post is about.',
+				'items'       => array(
+					'type' => 'string',
+					'enum' => array_merge( array_values( $orchestras ), array( Orchestras::ALL, Orchestras::NONE ) ),
+				),
+			);
+			$schema['required'][] = 'orchestras';
+		}
+		return $schema;
+	}
+
+	/**
+	 * @param array<int, string> $orchestras
+	 */
+	private static function prompt( array $orchestras ): string {
+		return self::PROMPT . ( $orchestras ? sprintf( self::ORCHESTRA_PROMPT, implode( ', ', $orchestras ) ) : self::TITLE_REPLY );
+	}
+
+	/**
+	 * @param array<int, string> $orchestras
+	 * @return array{title: string, orchestras: string[]|null}|\WP_Error The cleaned title and the names
+	 *         Gemini chose; null names when the site has no orchestras or the answer left them out.
+	 */
+	private static function ask( string $key, string $model, string $message, array $orchestras = array() ) {
 		$body = array(
-			'systemInstruction' => array( 'parts' => array( array( 'text' => self::PROMPT ) ) ),
+			'systemInstruction' => array( 'parts' => array( array( 'text' => self::prompt( $orchestras ) ) ) ),
 			'contents'          => array(
 				array(
 					'role'  => 'user',
@@ -120,7 +160,7 @@ class Title_Writer {
 			),
 			'generationConfig'  => array(
 				'responseMimeType'   => 'application/json',
-				'responseJsonSchema' => self::SCHEMA,
+				'responseJsonSchema' => self::schema( $orchestras ),
 				// Room for the model's own thinking, which counts towards this limit.
 				'maxOutputTokens'    => 1024,
 			),
@@ -177,7 +217,14 @@ class Title_Writer {
 					: __( 'no usable title', 'soli-facebook-import' )
 			);
 		}
-		return $title;
+		$names = null;
+		if ( $orchestras && is_array( $answer['orchestras'] ?? null ) ) {
+			$names = array_values( array_filter( $answer['orchestras'], 'is_string' ) );
+		}
+		return array(
+			'title'      => $title,
+			'orchestras' => $names,
+		);
 	}
 
 	/**

@@ -272,7 +272,7 @@ class Importer {
 		if ( $downloaded['ids'] ) {
 			set_post_thumbnail( $post_id, $downloaded['ids'][0] );
 		} else {
-			delete_post_thumbnail( $post_id );
+			self::fallback_thumbnail( $post_id );
 		}
 		if ( $missing > 0 ) {
 			update_post_meta( $post_id, self::MISSING_META, $missing );
@@ -284,6 +284,24 @@ class Importer {
 		self::remember( $post_id, $signature );
 		++$result['updated'];
 		return true;
+	}
+
+	/**
+	 * A post without a Facebook photo gets a fallback image of one of its
+	 * orchestras. An update keeps the one it has when that is still such an
+	 * image, so the picture does not change on every Facebook edit.
+	 */
+	private static function fallback_thumbnail( int $post_id ): void {
+		$orchestras = Orchestras::of_post( $post_id );
+		if ( in_array( (int) get_post_thumbnail_id( $post_id ), Orchestras::images( $orchestras ), true ) ) {
+			return;
+		}
+		$image = Orchestras::pick_image( $orchestras );
+		if ( $image ) {
+			set_post_thumbnail( $post_id, $image );
+		} else {
+			delete_post_thumbnail( $post_id );
+		}
 	}
 
 	/**
@@ -343,8 +361,9 @@ class Importer {
 				self::TITLE_META     => $title['source'],
 			),
 		) + self::template();
-		if ( $category ) {
-			$postarr['post_category'] = array( $category );
+		$categories = array_values( array_unique( array_filter( array_merge( array( $category ), $title['orchestras'] ) ) ) );
+		if ( $categories ) {
+			$postarr['post_category'] = $categories;
 		}
 		if ( $missing > 0 ) {
 			$postarr['meta_input'][ self::MISSING_META ] = $missing;
@@ -358,6 +377,8 @@ class Importer {
 		self::attach( $post_id, $attachment_ids );
 		if ( $attachment_ids ) {
 			set_post_thumbnail( $post_id, $attachment_ids[0] );
+		} else {
+			self::fallback_thumbnail( $post_id );
 		}
 
 		// Published only now, so publish hooks see the featured image and attachments.
