@@ -20,6 +20,7 @@ class Importer {
 	const TITLE_META      = '_soli_fb_title_source';
 	const SOURCE_META     = '_soli_fb_source_hash';
 	const WRITTEN_META    = '_soli_fb_written_hash';
+	const TEMPLATE        = 'single-aankondiging';
 	const LOCK_OPTION     = 'soli_fb_import_lock';
 	const LOCK_TTL        = 15 * MINUTE_IN_SECONDS;
 	const MAX_PER_RUN     = 10;
@@ -253,7 +254,7 @@ class Importer {
 				array(
 					'ID'           => $post_id,
 					'post_content' => Post_Builder::content( (string) ( $post['message'] ?? '' ), $downloaded['ids'], $found['has_video'], $permalink ),
-				)
+				) + self::template()
 			),
 			true
 		);
@@ -283,6 +284,15 @@ class Importer {
 		self::remember( $post_id, $signature );
 		++$result['updated'];
 		return true;
+	}
+
+	/**
+	 * The Aankondiging template, only when the active theme offers it: core
+	 * refuses to save any post that names a template the theme does not have.
+	 */
+	private static function template(): array {
+		$templates = wp_get_theme()->get_page_templates( null, 'post' );
+		return isset( $templates[ self::TEMPLATE ] ) ? array( 'page_template' => self::TEMPLATE ) : array();
 	}
 
 	/**
@@ -332,7 +342,7 @@ class Importer {
 				self::CREATED_META   => (string) ( $post['created_time'] ?? '' ),
 				self::TITLE_META     => $title['source'],
 			),
-		);
+		) + self::template();
 		if ( $category ) {
 			$postarr['post_category'] = array( $category );
 		}
