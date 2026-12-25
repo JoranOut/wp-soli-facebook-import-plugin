@@ -64,6 +64,7 @@ test.describe( 'Importing Facebook posts', () => {
 		expect( post.permalink ).toBe( 'https://www.facebook.com/1001/posts/1' );
 		expect( post.created_time ).toBe( '2026-10-05T18:30:00+0000' );
 		expect( post.featured ).toBe( 0 );
+		expect( post.template ).toBe( 'single-aankondiging' );
 		expect( post.content.startsWith( FEATURED_IMAGE_BLOCK ) ).toBe( true );
 		expect( blockNames( post.content ) ).toEqual( [ 'soli/featured-image', 'core/paragraph', 'core/paragraph' ] );
 		expect( post.content ).toContain( '<a href="https://soli.nl/concert?id=12&#038;ref=fb" rel="nofollow">' );

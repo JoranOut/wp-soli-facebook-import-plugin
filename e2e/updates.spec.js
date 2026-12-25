@@ -51,6 +51,7 @@ test.describe( 'Updating posts that changed on Facebook', () => {
 		let { posts } = await importState( page, nonce );
 		let post = byFbId( posts, 1 );
 		expect( post.title ).toBe( title );
+		expect( post.template ).toBe( 'single-aankondiging' );
 		expect( post.content ).toContain( 'Tweede versie, nu met twee foto' );
 		expect( post.content ).not.toContain( 'Eerste versie' );
 		const [ a, b ] = carouselIds( post.content );
@@ -116,6 +117,26 @@ test.describe( 'Updating posts that changed on Facebook', () => {
 		const post = byFbId( ( await importState( page, nonce ) ).posts, 1 );
 		expect( post.status ).toBe( 'publish' );
 		expect( post.content ).toContain( 'Tweede versie' );
+	} );
+
+	test( 'without the Aankondiging template in the theme, posts import without it and get it on their next update', async ( { page } ) => {
+		await resetImport( page, nonce );
+		const offer = async ( offered ) => {
+			const res = await authenticatedRest( page, nonce, { route: '/soli-fb-e2e/v1/template', method: 'POST', body: { offered } } );
+			expect( res.status ).toBe( 200 );
+		};
+		await offer( false );
+		await saveSettings( page, { pageId: '1011', token: 'good-token' } );
+		await expect( await runImport( page ) ).toContainText( '3 new post(s)' );
+		let { posts } = await importState( page, nonce );
+		expect( posts.map( ( post ) => post.template ) ).toEqual( [ '', '', '' ] );
+
+		await offer( true );
+		await editOnFacebook( page, 1 );
+		await expect( await runImport( page ) ).toContainText( '2 post(s) updated' );
+		( { posts } = await importState( page, nonce ) );
+		expect( byFbId( posts, 1 ).template ).toBe( 'single-aankondiging' );
+		expect( byFbId( posts, 3 ).template ).toBe( '' );
 	} );
 
 	test( 'a post deleted here is not imported again', async ( { page } ) => {

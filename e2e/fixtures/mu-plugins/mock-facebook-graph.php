@@ -43,6 +43,15 @@ const SOLI_FB_E2E_CALLS    = 'soli_fb_e2e_graph_calls';
 const SOLI_FB_E2E_DOWNLOADS = 'soli_fb_e2e_downloads';
 const SOLI_FB_E2E_CONSTANTS = 'soli_fb_e2e_constants';
 const SOLI_FB_E2E_EDIT      = 'soli_fb_e2e_edit';
+const SOLI_FB_E2E_NO_TEMPLATE = 'soli_fb_e2e_no_template';
+
+// Stands in for wp-soli-gutenberg-theme's Aankondiging template, unless /template turned it off.
+add_filter( 'theme_post_templates', function ( $templates ) {
+	if ( ! get_option( SOLI_FB_E2E_NO_TEMPLATE ) ) {
+		$templates['single-aankondiging'] = 'Aankondiging';
+	}
+	return $templates;
+} );
 
 foreach ( (array) get_option( SOLI_FB_E2E_CONSTANTS, array() ) as $soli_fb_e2e_name => $soli_fb_e2e_value ) {
 	if ( str_starts_with( (string) $soli_fb_e2e_name, 'SOLI_FB_IMPORT_' ) && ! defined( $soli_fb_e2e_name ) ) {
@@ -460,6 +469,7 @@ function soli_fb_e2e_imported_posts() {
 				'attached'       => get_posts( array( 'post_type' => 'attachment', 'post_parent' => $id, 'fields' => 'ids', 'posts_per_page' => -1, 'orderby' => 'ID', 'order' => 'ASC' ) ),
 				'fb_id'          => get_post_meta( $id, '_soli_fb_post_id', true ),
 				'title_source'   => get_post_meta( $id, '_soli_fb_title_source', true ),
+				'template'       => get_post_meta( $id, '_wp_page_template', true ),
 				'permalink'      => get_post_meta( $id, '_soli_fb_permalink', true ),
 				'created_time'   => get_post_meta( $id, '_soli_fb_created_time', true ),
 				'missing_images' => (int) get_post_meta( $id, '_soli_fb_missing_images', true ),
@@ -509,7 +519,7 @@ add_action( 'rest_api_init', function () {
 			foreach ( $posts as $id ) {
 				wp_delete_post( $id, true );
 			}
-			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI, SOLI_FB_E2E_CALLS, SOLI_FB_E2E_DOWNLOADS, SOLI_FB_E2E_CONSTANTS, SOLI_FB_E2E_EDIT ) as $option ) {
+			foreach ( array( 'soli_fb_import_settings', 'soli_fb_import_status', 'soli_fb_import_lock', SOLI_FB_E2E_REQUESTS, SOLI_FB_E2E_MAILS, SOLI_FB_E2E_FLAG, SOLI_FB_E2E_ACCESS, SOLI_FB_E2E_GEMINI, SOLI_FB_E2E_CALLS, SOLI_FB_E2E_DOWNLOADS, SOLI_FB_E2E_CONSTANTS, SOLI_FB_E2E_EDIT, SOLI_FB_E2E_NO_TEMPLATE ) as $option ) {
 				delete_option( $option );
 			}
 			wp_clear_scheduled_hook( 'soli_fb_import_run' );
@@ -555,6 +565,16 @@ add_action( 'rest_api_init', function () {
 		'permission_callback' => $admin,
 		'callback'            => function ( WP_REST_Request $request ) {
 			update_option( SOLI_FB_E2E_CONSTANTS, (array) $request['constants'], false );
+			return true;
+		},
+	) );
+
+	// Whether the active theme offers the Aankondiging template.
+	register_rest_route( 'soli-fb-e2e/v1', '/template', array(
+		'methods'             => 'POST',
+		'permission_callback' => $admin,
+		'callback'            => function ( WP_REST_Request $request ) {
+			update_option( SOLI_FB_E2E_NO_TEMPLATE, $request['offered'] ? 0 : 1, false );
 			return true;
 		},
 	) );

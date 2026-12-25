@@ -25,6 +25,7 @@ e2e/fixtures/mu-plugins/            Graph + fbcdn mock and test-state REST route
 ## Data
 
 - Post meta: `_soli_fb_title_source` (Gemini model or `rules`), `_soli_fb_post_id` (dedupe key), `_soli_fb_permalink`, `_soli_fb_created_time`, `_soli_fb_missing_images` (only when imported without some images), `_soli_fb_source_hash` (`Media_Importer::signature()` of the Facebook post the content matches), `_soli_fb_written_hash` (md5 of the content and featured image id the import last wrote).
+- Every imported post gets the template `single-aankondiging` (Aankondiging, from `wp-soli-gutenberg-theme`), on create and on every update (owner, 2026-12-24). Only when the active theme offers it: once a post names a template the theme lacks, core refuses every later `wp_update_post()` with "Invalid page template", so updates and publishing would break. The mock adds the template through `theme_post_templates`; `soli-fb-e2e/v1/template` turns it off.
 - Attachment meta: `_soli_fb_media_key` = `photo:{id}` or `url:{md5 of path}`.
 - Options: `soli_fb_import_settings`, `soli_fb_import_status`, `soli_fb_import_lock` (atomic `add_option`, stale after 15 min). Transient `soli_fb_import_flash_{user}` carries the run result across the redirect.
 - Settings also hold `app_id`, `app_secret`, `gemini_api_key` (both masked like the token) and `config_id`. Status also holds `connected_at`, `connected_by`, `data_access_expires`, `data_access_checked`, `reconnect_mailed`, `title_ok_time`, `title_ok_model`, `title_error`, `title_error_time`.
